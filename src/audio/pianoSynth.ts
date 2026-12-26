@@ -390,7 +390,7 @@ export class AcousticPianoSynth {
         if (this.buffers.has(item.key) || this.loadingKeys.has(item.key)) continue;
 
         this.loadingKeys.add(item.key);
-        const url = `/samples/salamander/${item.key}.mp3`;
+        const url = `${import.meta.env.BASE_URL}samples/salamander/${item.key}.mp3`;
         try {
           let arrayBuf: ArrayBuffer;
           const cachedRes = cache ? await cache.match(url) : null;
