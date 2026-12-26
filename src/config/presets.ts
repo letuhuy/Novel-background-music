@@ -3,7 +3,66 @@ import type {
   EngineSettings,
   ListeningModeId,
   MusicalStyleId,
+  PianoQualityId,
 } from '../types/domain.ts';
+
+export interface PianoQualityMeta {
+  id: PianoQualityId;
+  label: string;
+  layersLabel: string;
+  sizeLabel: string;
+  description: string;
+  velocityLayers: Array<'v2' | 'v5' | 'v8' | 'v11' | 'v14'>;
+  maxVoicesDesktop: number;
+  maxVoicesMobile: number;
+}
+
+export const PIANO_QUALITIES: PianoQualityMeta[] = [
+  {
+    id: 'lightweight',
+    label: 'Lightweight',
+    layersLabel: '1 velocity layer',
+    sizeLabel: '0.7 MB',
+    description: 'Fastest loading and lowest RAM for older phones and limited connections.',
+    velocityLayers: ['v5'],
+    maxVoicesDesktop: 22,
+    maxVoicesMobile: 16,
+  },
+  {
+    id: 'standard',
+    label: 'Standard',
+    layersLabel: '3 velocity layers',
+    sizeLabel: '2.2 MB',
+    description: 'Balanced Yamaha C5 dynamics and memory use; default on mobile devices.',
+    velocityLayers: ['v2', 'v5', 'v8'],
+    maxVoicesDesktop: 34,
+    maxVoicesMobile: 24,
+  },
+  {
+    id: 'high',
+    label: 'High quality',
+    layersLabel: '5 velocity layers',
+    sizeLabel: '3.6 MB',
+    description: 'Full five-layer Yamaha C5 timbre nuance across pianissimo to forte.',
+    velocityLayers: ['v2', 'v5', 'v8', 'v11', 'v14'],
+    maxVoicesDesktop: 44,
+    maxVoicesMobile: 30,
+  },
+];
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+}
+
+export function getDefaultPianoQuality(): PianoQualityId {
+  // Standard (3 velocity layers) is the default on supported mobile devices and balanced everywhere
+  return 'standard';
+}
+
+export function getPianoQualityMeta(id: PianoQualityId): PianoQualityMeta {
+  return PIANO_QUALITIES.find((q) => q.id === id) || PIANO_QUALITIES[1];
+}
 
 export interface StyleMeta {
   id: MusicalStyleId;
@@ -205,6 +264,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   progressionRate: 1.0,
   literaryInfluence: 0.78,
   seed: '',
+  pianoQuality: getDefaultPianoQuality(),
 };
 
 export function getStyleMeta(id: MusicalStyleId): StyleMeta {

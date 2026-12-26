@@ -6,6 +6,7 @@ import type {
   EngineSettings,
   ExperimentCondition,
   LiveMusicalTelemetry,
+  PianoQualityId,
 } from '../types/domain.ts';
 import { exportEventsToMidiBlob, type RecordedMidiEvent } from './midiExport.ts';
 import {
@@ -67,7 +68,7 @@ const NEUTRAL_WINDOW: AnalysisWindow = {
  *  4. Counterpoint / upper shimmer (independent contrary motion & dialogue echo)
  */
 export class SilentChaptersEngine {
-  private synth = new AcousticPianoSynth();
+  private synth: AcousticPianoSynth;
   private book: AnalyzedBook | null = null;
   private activeBook: AnalyzedBook | null = null; // original or shuffled variant
   private condition: ExperimentCondition = 'C';
@@ -113,10 +114,27 @@ export class SilentChaptersEngine {
   private onTelemetry: ((t: LiveMusicalTelemetry) => void) | null = null;
   private onBookComplete: (() => void) | null = null;
   private lastTelemetryWallMs = 0;
+  private boundRecoveryHandler: (() => void) | null = null;
 
   constructor(initialSettings: EngineSettings) {
     this.targetSettings = { ...initialSettings };
     this.liveSettings = { ...initialSettings };
+    this.synth = new AcousticPianoSynth(initialSettings.pianoQuality);
+    this.synth.setOnLoadStateChange(() => {
+      this.emitTelemetry(true);
+    });
+
+    if (typeof document !== 'undefined') {
+      this.boundRecoveryHandler = () => {
+        if (document.visibilityState === 'visible' && this.isPlaying) {
+          this.synth.resumeFromInterruption();
+          this.lastTickWallMs = performance.now();
+          this.nextMeasureTime = Math.max(this.nextMeasureTime, this.synth.currentTime + 0.1);
+        }
+      };
+      document.addEventListener('visibilitychange', this.boundRecoveryHandler);
+      window.addEventListener('pageshow', this.boundRecoveryHandler);
+    }
   }
 
   setCallbacks(
@@ -125,6 +143,24 @@ export class SilentChaptersEngine {
   ): void {
     this.onTelemetry = onTelemetry;
     this.onBookComplete = onBookComplete || null;
+  }
+
+  async setPianoQuality(quality: PianoQualityId): Promise<void> {
+    this.targetSettings = { ...this.targetSettings, pianoQuality: quality };
+    this.liveSettings = { ...this.liveSettings, pianoQuality: quality };
+    await this.synth.setQuality(quality);
+    this.emitTelemetry(true);
+  }
+
+  async playSoundTest(): Promise<void> {
+    const styleMeta = getStyleMeta(this.targetSettings.style);
+    this.synth.setStyleAcoustics(styleMeta.reverbMix, styleMeta.feltCutoffHz);
+    this.synth.setVolume(this.targetSettings.volume);
+    await this.synth.playSoundTest();
+  }
+
+  async preloadSamples(): Promise<void> {
+    await this.synth.loadSamples(this.targetSettings.pianoQuality);
   }
 
   loadBook(
@@ -233,6 +269,10 @@ export class SilentChaptersEngine {
       this.elapsedSeconds = this.progress * this.sessionTargetSeconds;
     }
 
+    if (partial.pianoQuality !== undefined && partial.pianoQuality !== this.synth.getQuality()) {
+      void this.synth.setQuality(partial.pianoQuality);
+    }
+
     this.emitTelemetry(true);
   }
 
@@ -255,11 +295,16 @@ export class SilentChaptersEngine {
 
     this.isPlaying = true;
     this.lastTickWallMs = performance.now();
-    this.nextMeasureTime = ctx.currentTime + 0.14;
+    this.nextMeasureTime = ctx.currentTime + 0.16;
 
     const styleMeta = getStyleMeta(this.targetSettings.style);
     this.synth.setStyleAcoustics(styleMeta.reverbMix, styleMeta.feltCutoffHz);
     this.synth.setVolume(this.targetSettings.volume);
+
+    // Kick off progressive Salamander sample loading without blocking UI
+    if (!this.synth.hasPlayableSamples()) {
+      void this.synth.loadSamples(this.targetSettings.pianoQuality);
+    }
 
     if (this.schedulerId !== null) {
       window.clearInterval(this.schedulerId);
@@ -285,6 +330,7 @@ export class SilentChaptersEngine {
   getTelemetry(): LiveMusicalTelemetry {
     const win = this.sampleInterpolatedWindow(this.progress);
     const chapter = this.getCurrentChapter(win.chapterIndex);
+    const loadState = this.synth.getLoadState();
     return {
       currentChapterIndex: win.chapterIndex,
       currentChapterTitle:
@@ -308,6 +354,12 @@ export class SilentChaptersEngine {
       currentExcerpt: win.excerpt,
       measureCount: this.measureCount,
       noveltyScore: this.noveltyRolling,
+      pianoLoadStatus: loadState.status,
+      pianoLoadProgress: loadState.progress,
+      pianoLoadedCount: loadState.loadedCount,
+      pianoTotalCount: loadState.totalCount,
+      pianoQuality: loadState.quality,
+      pianoError: loadState.error,
     };
   }
 
@@ -318,6 +370,11 @@ export class SilentChaptersEngine {
 
   dispose(): void {
     this.pause();
+    if (this.boundRecoveryHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.boundRecoveryHandler);
+      window.removeEventListener('pageshow', this.boundRecoveryHandler);
+      this.boundRecoveryHandler = null;
+    }
     this.synth.dispose();
   }
 
@@ -520,6 +577,12 @@ export class SilentChaptersEngine {
       );
       this.recentDegrees.push(this.currentDegree);
       if (this.recentDegrees.length > 10) this.recentDegrees.shift();
+      // Natural damper pedal lift & re-press at chord changes so harmonies breathe cleanly
+      this.synth.setPedal(false, Math.max(this.synth.currentTime, measureStart - 0.06));
+      this.synth.setPedal(
+        style !== 'baroque' && style !== 'classical' ? true : this.rng.next() < 0.72,
+        measureStart + 0.02,
+      );
     }
 
     // Musically meaningful breathing silence

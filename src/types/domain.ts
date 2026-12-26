@@ -24,6 +24,10 @@ export type DurationModeId =
 
 export type ExperimentCondition = 'A' | 'B' | 'C';
 
+export type PianoQualityId = 'lightweight' | 'standard' | 'high';
+
+export type SampleLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+
 export interface BookAttribution {
   source: string;
   gutenbergId?: number;
@@ -140,6 +144,7 @@ export interface EngineSettings {
   progressionRate: number; // 0.25..4 multiplier
   literaryInfluence: number; // 0..1
   seed: string;
+  pianoQuality: PianoQualityId;
 }
 
 export interface SavedListeningSession {
@@ -194,4 +199,10 @@ export interface LiveMusicalTelemetry {
   currentExcerpt: string;
   measureCount: number;
   noveltyScore: number;
+  pianoLoadStatus: SampleLoadStatus;
+  pianoLoadProgress: number; // 0..1
+  pianoLoadedCount: number;
+  pianoTotalCount: number;
+  pianoQuality: PianoQualityId;
+  pianoError: string | null;
 }

@@ -1,0 +1,127 @@
+{
+  "instrument": "Salamander Grand Piano V3 (Yamaha C5)",
+  "author": "Alexander Holm",
+  "license": "Creative Commons Attribution 3.0 Unported (CC BY 3.0)",
+  "source": "https://archive.org/details/SalamanderGrandPianoV3",
+  "webRepackage": "https://github.com/tambien/Piano",
+  "format": "MP3 stereo 44.1 kHz 64 kbps",
+  "notes": [
+    {
+      "note": "C2",
+      "midi": 36
+    },
+    {
+      "note": "Ds2",
+      "midi": 39
+    },
+    {
+      "note": "Fs2",
+      "midi": 42
+    },
+    {
+      "note": "A2",
+      "midi": 45
+    },
+    {
+      "note": "C3",
+      "midi": 48
+    },
+    {
+      "note": "Ds3",
+      "midi": 51
+    },
+    {
+      "note": "Fs3",
+      "midi": 54
+    },
+    {
+      "note": "A3",
+      "midi": 57
+    },
+    {
+      "note": "C4",
+      "midi": 60
+    },
+    {
+      "note": "Ds4",
+      "midi": 63
+    },
+    {
+      "note": "Fs4",
+      "midi": 66
+    },
+    {
+      "note": "A4",
+      "midi": 69
+    },
+    {
+      "note": "C5",
+      "midi": 72
+    },
+    {
+      "note": "Ds5",
+      "midi": 75
+    },
+    {
+      "note": "Fs5",
+      "midi": 78
+    },
+    {
+      "note": "A5",
+      "midi": 81
+    },
+    {
+      "note": "C6",
+      "midi": 84
+    }
+  ],
+  "velocityLayers": {
+    "v2": {
+      "index": 0,
+      "gainDb": 0,
+      "targetVel": 0.2
+    },
+    "v5": {
+      "index": 1,
+      "gainDb": 0,
+      "targetVel": 0.38
+    },
+    "v8": {
+      "index": 2,
+      "gainDb": 0,
+      "targetVel": 0.56
+    },
+    "v11": {
+      "index": 3,
+      "gainDb": 0,
+      "targetVel": 0.74
+    },
+    "v14": {
+      "index": 4,
+      "gainDb": 0,
+      "targetVel": 0.9
+    }
+  },
+  "tiers": {
+    "lightweight": [
+      "v5"
+    ],
+    "standard": [
+      "v2",
+      "v5",
+      "v8"
+    ],
+    "high": [
+      "v2",
+      "v5",
+      "v8",
+      "v11",
+      "v14"
+    ]
+  },
+  "sizeBytes": {
+    "lightweight": 718036,
+    "standard": 2154109,
+    "high": 3590183
+  }
+}

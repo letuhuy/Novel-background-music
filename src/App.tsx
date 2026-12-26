@@ -21,10 +21,13 @@ import { OfflineNotice, PWAInstallButton } from './components/PWAInstallButton.t
 import {
   DEFAULT_SETTINGS,
   DURATION_OPTIONS,
+  getDefaultPianoQuality,
   getListeningModePreset,
+  getPianoQualityMeta,
   getStyleMeta,
   LISTENING_MODES,
   MUSICAL_STYLES,
+  PIANO_QUALITIES,
 } from './config/presets.ts';
 import type {
   AnalyzedBook,
@@ -35,6 +38,7 @@ import type {
   ListeningModeId,
   LiveMusicalTelemetry,
   MusicalStyleId,
+  PianoQualityId,
 } from './types/domain.ts';
 import {
   formatTime,
@@ -69,6 +73,12 @@ const INITIAL_TELEMETRY: LiveMusicalTelemetry = {
   currentExcerpt: '',
   measureCount: 0,
   noveltyScore: 0.5,
+  pianoLoadStatus: 'idle',
+  pianoLoadProgress: 0,
+  pianoLoadedCount: 0,
+  pianoTotalCount: 51,
+  pianoQuality: getDefaultPianoQuality(),
+  pianoError: null,
 };
 
 interface SliderRowProps {
@@ -128,6 +138,8 @@ export function App() {
   const [lastMutedVol, setLastMutedVol] = useState(0.72);
   const [sessionsMap, setSessionsMap] = useState(() => loadSavedSessions());
   const [midiNotice, setMidiNotice] = useState<string | null>(null);
+  const [pianoTestNotice, setPianoTestNotice] = useState<string | null>(null);
+  const [isTestingPiano, setIsTestingPiano] = useState(false);
 
   const engineRef = useRef<SilentChaptersEngine | null>(null);
   const loadedBooksCacheRef = useRef<Map<string, AnalyzedBook>>(new Map());
@@ -238,6 +250,7 @@ export function App() {
               tempo: settingsRef.current.tempo,
               volume: settingsRef.current.volume,
               seed: settingsRef.current.seed,
+              pianoQuality: settingsRef.current.pianoQuality,
             },
             updatedAt: new Date().toISOString(),
           };
@@ -351,6 +364,28 @@ export function App() {
     });
   };
 
+  const handlePianoQualityChange = (pianoQuality: PianoQualityId) => {
+    setSettings((prev) => ({ ...prev, pianoQuality }));
+    if (engineRef.current) {
+      void engineRef.current.setPianoQuality(pianoQuality);
+    }
+  };
+
+  const handleSoundTest = async () => {
+    if (!engineRef.current || isTestingPiano) return;
+    setIsTestingPiano(true);
+    setPianoTestNotice('Playing Salamander Grand Piano (Yamaha C5) audition passage…');
+    try {
+      await engineRef.current.playSoundTest();
+    } catch {
+      setPianoTestNotice('Could not start sound test. Check audio output and retry.');
+    }
+    window.setTimeout(() => {
+      setIsTestingPiano(false);
+      setPianoTestNotice(null);
+    }, 8600);
+  };
+
   const handleTogglePlay = async () => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -382,6 +417,7 @@ export function App() {
           tempo: settings.tempo,
           volume: settings.volume,
           seed: settings.seed,
+          pianoQuality: settings.pianoQuality,
         },
         updatedAt: new Date().toISOString(),
       };
@@ -910,6 +946,58 @@ export function App() {
                     <p className="mt-3 text-xs text-[#7E756B]">
                       {currentStyleMeta.note} {currentModePreset.description}
                     </p>
+
+                    {/* Acoustic Grand Piano Quality & Audition Controls */}
+                    <div className="mt-5 flex flex-col gap-3 border-t border-[#EAE3D7] pt-5 sm:flex-row sm:items-end sm:justify-between">
+                      <label className="block max-w-xs flex-1 text-xs text-[#5F574F]">
+                        Piano sample quality
+                        <select
+                          value={settings.pianoQuality}
+                          onChange={(e) =>
+                            handlePianoQualityChange(e.target.value as PianoQualityId)
+                          }
+                          className="mt-1.5 w-full rounded-[3px] border border-[#DDD5C7] bg-[#FBF9F5] px-3 py-2 text-sm text-[#211D1A] outline-none focus:border-[#1E332B]"
+                        >
+                          {PIANO_QUALITIES.map((q) => (
+                            <option key={q.id} value={q.id}>
+                              {q.label} — {q.layersLabel} ({q.sizeLabel})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() => void handleSoundTest()}
+                        disabled={isTestingPiano}
+                        className="inline-flex h-[38px] items-center justify-center gap-2 rounded-[3px] border border-[#1E332B]/35 bg-[#FBF9F5] px-4 text-xs font-medium text-[#1E332B] transition-colors hover:border-[#1E332B] hover:bg-[#EFEBE2] disabled:opacity-55 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        {isTestingPiano ? 'Playing sound test…' : 'Test piano sound'}
+                      </button>
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#7E756B]">
+                      <span>
+                        Salamander Grand Piano V3 (Yamaha C5) ·{' '}
+                        {getPianoQualityMeta(settings.pianoQuality).layersLabel}
+                      </span>
+                      {telemetry.pianoLoadStatus === 'loading' && (
+                        <span className="font-mono text-[#1E332B] tabular-nums">
+                          · Caching samples {Math.round(telemetry.pianoLoadProgress * 100)}% (
+                          {telemetry.pianoLoadedCount}/{telemetry.pianoTotalCount})
+                        </span>
+                      )}
+                      {telemetry.pianoLoadStatus === 'ready' && (
+                        <span>· Cached locally</span>
+                      )}
+                      {telemetry.pianoError && (
+                        <span className="text-[#7A351E]">· {telemetry.pianoError}</span>
+                      )}
+                    </div>
+                    {pianoTestNotice && (
+                      <p className="mt-2 text-xs text-[#1E332B]">{pianoTestNotice}</p>
+                    )}
 
                     {/* Expandable quiet toggles: Advanced settings & Structural timeline (both hidden by default) */}
                     <div className="mt-7 flex flex-wrap items-center gap-6 border-t border-[#EAE3D7] pt-5">

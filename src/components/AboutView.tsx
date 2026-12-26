@@ -113,30 +113,41 @@ export const AboutView: React.FC<AboutViewProps> = ({ books }) => {
       {/* Audio & PWA notes */}
       <section className="py-10">
         <h2 className="font-serif text-2xl font-medium text-[#211D1A]">
-          Offline playback &amp; mobile limitations
+          Acoustic grand piano &amp; mobile playback
         </h2>
         <div className="mt-4 max-w-2xl space-y-3 text-sm leading-relaxed text-[#5F574F]">
           <p>
-            Silent Chapters caches its application shell, cover plates, and compact preprocessed
-            literary JSON files (~662 KB total) via a Service Worker for instant offline use.
-            Listening positions, imported text analyses, and comparison study ratings remain
-            stored locally in your browser.
+            <strong className="font-medium text-[#211D1A]">Instrument attribution:</strong>{' '}
+            Playback uses compressed stereo samples derived from{' '}
+            <strong className="font-medium text-[#211D1A]">
+              Salamander Grand Piano V3 (Yamaha C5)
+            </strong>
+            , recorded by Alexander Holm and licensed under{' '}
+            <a
+              href="https://creativecommons.org/licenses/by/3.0/"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-[#211D1A]"
+            >
+              Creative Commons Attribution 3.0 (CC BY 3.0)
+            </a>
+            . Samples are self-hosted at 64 kbps MP3 in three tiers: Lightweight (1 velocity
+            layer, 0.7 MB), Standard (3 layers, 2.2 MB — mobile default), and High quality
+            (5 layers, 3.6 MB).
+          </p>
+          <p>
+            Silent Chapters caches its application shell, cover plates, literary JSON files
+            (~662 KB total), and your chosen piano sample tier persistently in the browser via
+            the Cache API and Service Worker for offline use.
           </p>
           <p>
             <strong className="font-medium text-[#211D1A]">Mobile background audio:</strong>{' '}
             Desktop Chromium, Firefox, and Safari sustain Web Audio scheduling indefinitely in
-            background tabs. On iOS Safari and certain Android battery-saver profiles, locking
-            the screen may suspend JavaScript timers (`setInterval`) and pause Web Audio
-            synthesis after several seconds. For multi-hour mobile sessions, keep the screen
-            dimmed in foreground or install as a home-screen web app.
-          </p>
-          <p>
-            <strong className="font-medium text-[#211D1A]">Repository note:</strong> The
-            referenced upstream repository (<code className="font-mono text-xs">letuhuy/You-Mozart</code>)
-            was not publicly reachable from this build environment; Silent Chapters therefore
-            implements a standalone Web Audio felt/grand piano synthesizer, four-voice
-            polyphonic voice-leading engine, seven style algorithms, and Format 0 MIDI export
-            directly in TypeScript.
+            background tabs. On Android Chrome and iOS Safari, locking the screen may suspend
+            JavaScript timers or place the audio context into an interrupted state after a brief
+            period. Returning to the foreground automatically resumes audio and resynchronizes
+            the scheduler. For multi-hour phone sessions, keep the screen dimmed in foreground
+            or install as a home-screen web app.
           </p>
         </div>
       </section>

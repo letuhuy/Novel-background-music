@@ -105,8 +105,36 @@ Deploy the resulting `dist/` directory to GitHub Pages, Cloudflare Pages, Netlif
 
 ---
 
+## Realistic Acoustic Piano Engine (Salamander Grand Piano V3)
+
+The original Web Audio additive oscillator synthesizer (triangle + sine partials with a bandpass noise hammer burst) sounded artificial and fatiguing on small Android phone speakers. It has been replaced with a multisampled **Yamaha C5** engine built from **Salamander Grand Piano V3** stereo recordings:
+
+- **Original recordist**: Alexander Holm (two AKG C414 microphones in AB stereo)
+- **Source archive**: <https://archive.org/details/SalamanderGrandPianoV3>
+- **Web Audio MP3 source**: <https://github.com/tambien/Piano>
+- **License**: [Creative Commons Attribution 3.0 Unported (CC BY 3.0)](https://creativecommons.org/licenses/by/3.0/) (see `public/samples/salamander/ATTRIBUTION.md`)
+
+### Quality Tiers (Self-Hosted 64 kbps Stereo MP3)
+
+| Tier | Velocity layers | Files | Download / Cache Size | Notes |
+| --- | --- | --- | --- | --- |
+| **Lightweight** | 1 (`v5`) | 17 | **0.72 MB** | Lowest RAM, fastest start on older phones |
+| **Standard** *(default)* | 3 (`v2, v5, v8`) | 51 | **2.15 MB** | Default on mobile; natural *pp*–*mp* timbre |
+| **High quality** | 5 (`v2, v5, v8, v11, v14`) | 85 | **3.59 MB** | Full five-layer Yamaha C5 expressiveness |
+
+All 17 minor-third sample pitches span **C2–C6** (max ±1.5 semitone shift). Samples load **progressively** (middle register `C3–C5` on `v5` first), cache persistently via the browser **Cache API** and **Workbox** (`CacheFirst`), and apply equal-power velocity crossfading, damper-pedal release control, soft voice stealing (65 ms fade), warm anti-fatigue EQ, and a transparent mastering compressor + safety ceiling limiter to prevent clipping on inexpensive Android speakers.
+
+To regenerate the compressed samples locally (requires `ffmpeg`):
+
+```bash
+node scripts/fetch_salamander.mjs
+```
+
+---
+
 ## Known Limitations & Mobile Background Audio
 
-- **iOS Safari & aggressive Android battery management**: Web Audio lookahead timers (`setInterval`) can be throttled or suspended when the screen locks. For multi-hour mobile sessions, keep the screen dimmed in foreground or install Silent Chapters as a standalone home-screen PWA.
-- **MIDI export window**: To keep memory flat across 8+ hour sessions, the MIDI exporter maintains a rolling ring buffer of the most recent 720 generated note events.
+- **Git branching note**: This AI Studio build workspace is not a Git repository, so changes could not be committed directly to a `realistic-piano-audio` branch here. Sync or apply these files onto a new `realistic-piano-audio` branch inside your GitHub repository (`letuhuy/Novel-background-music`) before merging to `main`.
+- **Android Chrome / iOS Safari screen lock**: Web Audio lookahead timers (`setInterval`) may be throttled or the `AudioContext` placed into a `suspended` / `interrupted` state when locking the screen. Silent Chapters listens to `visibilitychange` and `pageshow` to resume smoothly when returning to foreground. For multi-hour phone listening, keep the screen dimmed in foreground or install as a standalone home-screen PWA.
+- **MIDI export window**: To keep memory flat across 8+ hour sessions, the MIDI exporter maintains a rolling ring buffer of the most recent 720 generated note events (MIDI remains the internal pitch/duration/velocity representation and optional `.mid` export format).
 - **Text analysis scope**: The browser-based analyzer uses deterministic 19th-century English lexicons and syntactic heuristics rather than an LLM; non-English texts or experimental punctuation may yield flatter valence curves.
