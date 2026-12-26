@@ -241,7 +241,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
         >
           {cover.imagePath && !imgFailed ? (
             <img
-              src={cover.imagePath}
+              src={cover.imagePath.startsWith('/') ? `${import.meta.env.BASE_URL}${cover.imagePath.slice(1)}` : cover.imagePath}
               alt={`${title} by ${author} cover plate`}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}

@@ -167,7 +167,7 @@ export function App() {
         return custom;
       }
 
-      const res = await fetch(`/library/${bookId}.json`);
+      const res = await fetch(`${import.meta.env.BASE_URL}library/${bookId}.json`);
       if (!res.ok) throw new Error(`Could not load "${bookId}".`);
       const data = (await res.json()) as AnalyzedBook;
       loadedBooksCacheRef.current.set(bookId, data);
@@ -265,7 +265,7 @@ export function App() {
   // Fetch preprocessed literary catalog
   useEffect(() => {
     let cancelled = false;
-    fetch('/library/catalog.json')
+    fetch(`${import.meta.env.BASE_URL}library/catalog.json`)
       .then((res) => {
         if (!res.ok) throw new Error('Unable to load literary library catalog.');
         return res.json() as Promise<BookCatalogItem[]>;
