@@ -593,6 +593,7 @@ export class AcousticPianoSynth {
         const buf = this.buffers.get(sampleKey(n.note, pick.v));
         if (!buf) continue;
         const d = Math.abs(n.midi - midi);
+        if (d > 1.5) continue;
         if (d < bestDist) {
           bestDist = d;
           bestNote = n;
