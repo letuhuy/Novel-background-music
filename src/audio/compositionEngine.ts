@@ -507,8 +507,7 @@ export class SilentChaptersEngine {
 
     const bpm = this.getEffectiveBpm(win);
     const beatSec = 60 / bpm;
-    // Ambient/Impressionist linger longer per harmonic measure for peaceful focus
-    const beatsPerBar = style === 'ambient' ? 6 : style === 'impressionist' ? 5 : 4;
+    const beatsPerBar = 4;
     const barDur = beatSec * beatsPerBar;
 
     // Blend literary features with user controls and neutral baseline
@@ -589,16 +588,13 @@ export class SilentChaptersEngine {
       );
     }
 
-    // Musically meaningful breathing silence
-    const silenceProb = clamp(
-      s.silenceAmount * 0.52 + (chapterChanged ? 0.22 : 0) + (win.punctuationDensity * 0.1 * infl) - 0.08,
-      0,
-      0.62,
-    );
+    // Return to a regular rest cycle instead of dropping random measures.
+    const restInterval = s.silenceAmount > 0.55 ? 4 : s.silenceAmount > 0.35 ? 8 : 16;
     const shouldBreathe =
       this.measureCount > 1 &&
       this.consecutiveSilenceMeasures < 1 &&
-      this.rng.next() < silenceProb * 0.55;
+      (this.measureCount % restInterval === restInterval - 1 ||
+        (chapterChanged && this.measureCount % 4 === 3));
     this.isSilencePhrase = shouldBreathe;
     if (shouldBreathe) {
       this.consecutiveSilenceMeasures++;
@@ -680,18 +676,18 @@ export class SilentChaptersEngine {
       if (
         (style === 'romantic' || style === 'classical' || effPolyphony > 0.55) &&
         effDensity > 0.25 &&
-        this.rng.next() < 0.72
+        this.measureCount % 2 === 0
       ) {
         // Gentle open fifth foundation on beat 3
         playNote(
           bassMidi + 7,
-          beatSec * 2 + this.rng.range(-0.015, 0.025),
+          beatSec * 2,
           barDur * 0.58,
           baseVel * 0.52,
           'bass',
         );
       }
-    } else if (shouldBreathe && this.rng.next() < 0.55) {
+    } else if (shouldBreathe) {
       // Quiet solitary pedal resonance during breathing phrases
       playNote(bassMidi, 0.08, barDur * 1.4, baseVel * 0.42, 'bass');
     }
@@ -706,11 +702,10 @@ export class SilentChaptersEngine {
         const steps = effDensity > 0.48 ? 8 : 4;
         const stepDur = barDur / steps;
         for (let i = 0; i < steps; i++) {
-          if (i > 0 && this.rng.next() < s.silenceAmount * 0.22) continue;
           const midi = nextVoicing[pattern[i] % nextVoicing.length];
           playNote(
             midi,
-            i * stepDur + this.rng.range(-0.01, 0.018),
+            i * stepDur,
             stepDur * 1.45,
             baseVel * (i % 2 === 0 ? 0.58 : 0.46),
             'inner',
@@ -718,40 +713,38 @@ export class SilentChaptersEngine {
         }
       } else if (style === 'romantic') {
         // Lush rolled left-hand arpeggiated harmony
-        const rollStep = 0.065 + (1 - effDensity) * 0.055;
         nextVoicing.forEach((m, idx) => {
-          playNote(m, idx * rollStep, barDur * 1.15, baseVel * (0.56 - idx * 0.04), 'inner');
+          playNote(m, idx * beatSec * 0.5, barDur * 1.15, baseVel * (0.56 - idx * 0.04), 'inner');
         });
         if (effDensity > 0.35 && nextVoicing.length >= 2) {
           const mid = nextVoicing[nextVoicing.length - 1];
-          playNote(mid, beatSec * 2.5 + this.rng.range(-0.02, 0.03), barDur * 0.55, baseVel * 0.48, 'inner');
+          playNote(mid, beatSec * 2.5, barDur * 0.55, baseVel * 0.48, 'inner');
         }
       } else if (style === 'impressionist') {
-        // Floating staggered chords with shimmer upper tones
-        const spread = 0.14 + (1 - effDensity) * 0.18;
-        nextVoicing.forEach((m, idx) => {
-          if (idx > 0 && this.rng.next() < s.silenceAmount * 0.18) return;
+        // A steady broken-chord pulse keeps the harmony moving without random gaps.
+        const pattern = [0, 2, 1, 2];
+        for (let i = 0; i < pattern.length; i++) {
+          const m = nextVoicing[pattern[i] % nextVoicing.length];
           playNote(
             m,
-            idx * spread + this.rng.range(0, 0.06),
-            barDur * 1.35,
-            baseVel * (0.54 - idx * 0.03),
+            i * beatSec,
+            beatSec * 1.15,
+            baseVel * (i === 0 ? 0.54 : 0.44),
             'inner',
           );
-        });
-        if (this.rng.next() < 0.45 + win.descriptiveDensity * 0.35 * infl) {
+        }
+        if (this.measureCount % 2 === 1) {
           const hi = nextVoicing[nextVoicing.length - 1] + 12;
-          playNote(hi, beatSec * this.rng.range(2.2, 3.8), beatSec * 3.1, baseVel * 0.38, 'shimmer');
+          playNote(hi, beatSec * 2, beatSec * 1.5, baseVel * 0.32, 'shimmer');
         }
       } else if (style === 'minimalist') {
         // Slowly evolving additive pulse cell (shifted gently each bar to prevent mechanical loops)
         const cellLen = 2 + (this.measureCount % 2 === 0 ? 1 : 0);
         const cell = nextVoicing.slice(0, Math.min(nextVoicing.length, cellLen + 1));
-        const subdivisions = effDensity > 0.4 ? 6 : 4;
+        const subdivisions = effDensity > 0.4 ? 8 : 4;
         const stepDur = barDur / subdivisions;
         const phaseShift = this.measureCount % Math.max(1, cell.length);
         for (let i = 0; i < subdivisions; i++) {
-          if (this.rng.next() < s.silenceAmount * 0.25) continue;
           const m = cell[(i + phaseShift) % cell.length];
           playNote(m, i * stepDur, stepDur * 1.85, baseVel * (i === 0 ? 0.58 : 0.44), 'inner');
         }
@@ -760,7 +753,7 @@ export class SilentChaptersEngine {
         nextVoicing.forEach((m, idx) => {
           playNote(
             m,
-            idx * 0.28 + this.rng.range(0, 0.12),
+            idx * beatSec * 0.5,
             barDur * 1.6,
             baseVel * 0.42,
             'inner',
@@ -769,14 +762,14 @@ export class SilentChaptersEngine {
       } else if (style === 'soft-jazz') {
         // Warm Bill Evans-style rootless comping with subtle swing
         nextVoicing.forEach((m, idx) => {
-          playNote(m, idx * 0.025, beatSec * 2.2, baseVel * 0.5, 'inner');
+          playNote(m, idx * beatSec * 0.25, beatSec * 2.2, baseVel * 0.5, 'inner');
         });
-        if (this.rng.next() < 0.65 && effDensity > 0.22) {
+        if (this.measureCount % 2 === 1 && effDensity > 0.22) {
           const compBeat = 2.5;
           nextVoicing.slice(1).forEach((m, idx) => {
             playNote(
               m,
-              compBeat * beatSec + swingOffset(1) + idx * 0.022,
+              compBeat * beatSec + idx * beatSec * 0.25,
               beatSec * 1.9,
               baseVel * 0.39,
               'inner',
@@ -798,25 +791,16 @@ export class SilentChaptersEngine {
     // ------------------------------------------------------------------
     const melodicScale = buildScalePitchPool(this.tonicPc, this.currentMode, 60, 81);
     const shouldPlayMelody =
-      !shouldBreathe && this.rng.next() < 0.32 + effMelody * 0.62;
+      !shouldBreathe && effMelody > 0.05 && this.measureCount % 4 !== 3;
 
     if (shouldPlayMelody && melodicScale.length > 4) {
-      const noteCount = clamp(
-        Math.round(
-          (style === 'ambient' ? 1 : style === 'baroque' ? 3.5 : 2) +
-            effDensity * 2.2 +
-            (1 - win.sentenceLength) * 0.8 * infl -
-            s.silenceAmount * 1.5,
-        ),
-        1,
-        style === 'ambient' ? 2 : 5,
-      );
+      const noteCount = style === 'ambient' ? 1 : effDensity > 0.48 ? 4 : 2;
 
       let curIdx = melodicScale.findIndex((m) => m >= this.lastMelodyMidi);
       if (curIdx === -1) curIdx = Math.floor(melodicScale.length * 0.5);
 
       const motifAnchor = this.measureCount % this.motifIntervals.length;
-      const beatSpacing = barDur / Math.max(1, noteCount + 0.5);
+      const beatSpacing = barDur / noteCount;
       const chordToneIndices = melodicScale.flatMap((midi, idx) =>
         pcs.includes(midi % 12) ? [idx] : [],
       );
@@ -838,10 +822,7 @@ export class SilentChaptersEngine {
         const midi = melodicScale[curIdx];
         this.lastMelodyMidi = midi;
 
-        const offset =
-          0.18 * beatSec +
-          i * beatSpacing +
-          swingOffset(i);
+        const offset = i * beatSpacing + swingOffset(i);
         const dur =
           beatSpacing * (1.25 + win.sentenceLength * 0.8 * infl + (style === 'ambient' ? 1.4 : 0));
         const vel =
@@ -857,11 +838,11 @@ export class SilentChaptersEngine {
     // ------------------------------------------------------------------
     // VOICE 4: Independent counterpoint / dialogue answer voice
     // ------------------------------------------------------------------
+    const counterInterval = effPolyphony > 0.72 || win.dialogueFreq * infl > 0.55 ? 2 : 4;
     const counterActive =
       !shouldBreathe &&
       effPolyphony > 0.32 &&
-      (style === 'baroque' ||
-        this.rng.next() < effPolyphony * 0.24 + win.dialogueFreq * 0.18 * infl);
+      (style === 'baroque' || this.measureCount % counterInterval === counterInterval - 1);
 
     if (counterActive && melodicScale.length > 4) {
       const lowerPool = buildScalePitchPool(this.tonicPc, this.currentMode, 52, 69).filter((m) =>
@@ -877,7 +858,7 @@ export class SilentChaptersEngine {
           cIdx = clamp(cIdx + (this.rng.next() < 0.65 ? move : -move), 0, lowerPool.length - 1);
           const midi = lowerPool[cIdx];
           this.lastCounterMidi = midi;
-          const off = barDur * (0.34 + i * 0.31) + this.rng.range(-0.02, 0.03);
+          const off = style === 'baroque' ? (i + 0.5) * beatSec : beatSec * 2;
           playNote(midi, off, beatSec * 1.9, baseVel * (0.45 + effPolyphony * 0.2), 'counter');
         }
       }
