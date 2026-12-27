@@ -566,15 +566,19 @@ export class SilentChaptersEngine {
       this.measureCount === 0 || this.measureCount % chordEveryBars === 0;
 
     if (shouldAdvanceHarmony) {
-      this.currentDegree = chooseNextDegree(
-        this.currentDegree,
-        effValence,
-        effTension,
-        modePreset.cadenceAvoidance,
-        this.recentDegrees,
-        style,
-        this.rng,
-      );
+      const phraseLength = chordEveryBars * 4;
+      const phraseCadence = this.measureCount > 0 && this.measureCount % phraseLength === 0;
+      this.currentDegree = phraseCadence
+        ? 0
+        : chooseNextDegree(
+            this.currentDegree,
+            effValence,
+            effTension,
+            modePreset.cadenceAvoidance,
+            this.recentDegrees,
+            style,
+            this.rng,
+          );
       this.recentDegrees.push(this.currentDegree);
       if (this.recentDegrees.length > 10) this.recentDegrees.shift();
       // Natural damper pedal lift & re-press at chord changes so harmonies breathe cleanly
@@ -813,6 +817,9 @@ export class SilentChaptersEngine {
 
       const motifAnchor = this.measureCount % this.motifIntervals.length;
       const beatSpacing = barDur / Math.max(1, noteCount + 0.5);
+      const chordToneIndices = melodicScale.flatMap((midi, idx) =>
+        pcs.includes(midi % 12) ? [idx] : [],
+      );
 
       for (let i = 0; i < noteCount; i++) {
         // Controlled stepwise motion with motif recall driven by character recurrence
@@ -820,17 +827,21 @@ export class SilentChaptersEngine {
         const delta = recallMotif
           ? this.motifIntervals[(motifAnchor + i) % this.motifIntervals.length]
           : this.rng.pick([-2, -1, -1, 0, 1, 1, 2]);
-        const noveltyJump = this.rng.next() < effNovelty * 0.16 ? this.rng.pick([-3, 3]) : 0;
+        const noveltyJump = this.rng.next() < effNovelty * 0.08 ? this.rng.pick([-3, 3]) : 0;
 
         curIdx = clamp(curIdx + Math.round((delta + noveltyJump) * 0.65), 1, melodicScale.length - 2);
+        if (i % 2 === 0 && chordToneIndices.length > 0) {
+          curIdx = chordToneIndices.reduce((closest, candidate) =>
+            Math.abs(candidate - curIdx) < Math.abs(closest - curIdx) ? candidate : closest,
+          );
+        }
         const midi = melodicScale[curIdx];
         this.lastMelodyMidi = midi;
 
         const offset =
           0.18 * beatSec +
           i * beatSpacing +
-          swingOffset(i) +
-          this.rng.range(-0.03, 0.05);
+          swingOffset(i);
         const dur =
           beatSpacing * (1.25 + win.sentenceLength * 0.8 * infl + (style === 'ambient' ? 1.4 : 0));
         const vel =
@@ -850,14 +861,16 @@ export class SilentChaptersEngine {
       !shouldBreathe &&
       effPolyphony > 0.32 &&
       (style === 'baroque' ||
-        this.rng.next() < effPolyphony * 0.45 + win.dialogueFreq * 0.32 * infl);
+        this.rng.next() < effPolyphony * 0.24 + win.dialogueFreq * 0.18 * infl);
 
     if (counterActive && melodicScale.length > 4) {
-      const lowerPool = buildScalePitchPool(this.tonicPc, this.currentMode, 52, 69);
+      const lowerPool = buildScalePitchPool(this.tonicPc, this.currentMode, 52, 69).filter((m) =>
+        pcs.includes(m % 12),
+      );
       if (lowerPool.length > 3) {
         let cIdx = lowerPool.findIndex((m) => m >= this.lastCounterMidi);
         if (cIdx === -1) cIdx = Math.floor(lowerPool.length * 0.5);
-        const steps = style === 'baroque' ? 3 : 2;
+        const steps = style === 'baroque' ? 3 : 1;
         for (let i = 0; i < steps; i++) {
           // Gentle contrary motion away from melody register
           const move = this.lastMelodyMidi > 70 ? -1 : 1;
