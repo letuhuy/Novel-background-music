@@ -486,22 +486,42 @@ export class AcousticPianoSynth {
 
   /**
    * Realistic sustain (damper) pedal control.
-   * When lifted, softly damps previously sustained voices with natural felt release.
+   * Safe under lookahead scheduling: lifting at `atTime` only damps voices that
+   * started before `atTime - 0.012`, leaving notes scheduled for the new chord untouched.
    */
   setPedal(down: boolean, atTime?: number): void {
     if (!this.ctx) {
       this.pedalDown = down;
       return;
     }
-    const now = atTime ?? this.ctx.currentTime;
+    const liftTime = atTime ?? this.ctx.currentTime;
     const wasDown = this.pedalDown;
     this.pedalDown = down;
 
     if (wasDown && !down) {
-      for (const v of this.activeVoices) {
-        if (v.pedaled && !v.released) {
-          this.releaseVoice(v, Math.max(now, v.startTime + 0.18), 0.42);
-        }
+      this.dampVoicesBefore(liftTime, 0.34);
+    }
+  }
+
+  /**
+   * Performs a pianist's clean legato half-pedal change at a barline/chord change:
+   * smoothly lifts the dampers on notes belonging to the previous harmony right at `changeAt`
+   * without cutting off any newly scheduled notes attacking at or after `changeAt`.
+   */
+  changePedal(changeAt: number, nextDown: boolean): void {
+    if (!this.ctx) {
+      this.pedalDown = nextDown;
+      return;
+    }
+    this.dampVoicesBefore(changeAt, 0.32);
+    this.pedalDown = nextDown;
+  }
+
+  private dampVoicesBefore(liftTime: number, fadeSec: number): void {
+    if (!this.ctx) return;
+    for (const v of this.activeVoices) {
+      if (v.pedaled && !v.released && v.startTime < liftTime - 0.012) {
+        this.releaseVoice(v, Math.max(liftTime, v.startTime + 0.14), fadeSec);
       }
     }
   }
@@ -520,11 +540,12 @@ export class AcousticPianoSynth {
     }
 
     const start = Math.max(this.ctx.currentTime + 0.004, releaseAt);
-    const stop = start + fadeSec + 0.04;
+    const stop = start + fadeSec * 1.45 + 0.08;
     try {
+      // Cancel only future scheduled ramp segments after `start` and decay smoothly
+      // from whatever actual level the running automation curve holds at `start`
       v.envGain.gain.cancelScheduledValues(start);
-      v.envGain.gain.setValueAtTime(Math.max(0.0001, v.envGain.gain.value), start);
-      v.envGain.gain.exponentialRampToValueAtTime(0.0001, start + fadeSec);
+      v.envGain.gain.setTargetAtTime(0.0001, start, Math.max(0.025, fadeSec * 0.28));
       for (const s of v.sources) {
         s.stop(stop);
       }
@@ -542,7 +563,7 @@ export class AcousticPianoSynth {
     if (candidateIdx === -1) candidateIdx = 0;
 
     const victim = this.activeVoices[candidateIdx];
-    this.releaseVoice(victim, this.ctx.currentTime, 0.065);
+    this.releaseVoice(victim, this.ctx.currentTime, 0.075);
   }
 
   /**
@@ -584,7 +605,8 @@ export class AcousticPianoSynth {
 
     const out: Array<{ buffer: AudioBuffer; playbackRate: number; layerGain: number }> = [];
     for (const pick of pickedLayers) {
-      // Find nearest loaded pitch for this velocity layer
+      // Prefer nearest sample within ±1.5 semitones (native minor-third spacing),
+      // falling back up to ±7 semitones while progressive loading finishes so notes never drop.
       let bestNote: SampleNoteDef | null = null;
       let bestDist = 999;
       let bestBuf: AudioBuffer | null = null;
@@ -593,11 +615,23 @@ export class AcousticPianoSynth {
         const buf = this.buffers.get(sampleKey(n.note, pick.v));
         if (!buf) continue;
         const d = Math.abs(n.midi - midi);
-        if (d > 1.5) continue;
-        if (d < bestDist) {
+        if (d <= 1.5 && d < bestDist) {
           bestDist = d;
           bestNote = n;
           bestBuf = buf;
+        }
+      }
+
+      if (!bestNote) {
+        for (const n of SAMPLE_NOTES) {
+          const buf = this.buffers.get(sampleKey(n.note, pick.v));
+          if (!buf) continue;
+          const d = Math.abs(n.midi - midi);
+          if (d <= 7 && d < bestDist) {
+            bestDist = d;
+            bestNote = n;
+            bestBuf = buf;
+          }
         }
       }
 

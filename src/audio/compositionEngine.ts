@@ -10,16 +10,25 @@ import type {
 } from '../types/domain.ts';
 import { exportEventsToMidiBlob, type RecordedMidiEvent } from './midiExport.ts';
 import {
+  buildOpenArpeggioVoicing,
   buildScaleDegreePcs,
   buildScalePitchPool,
   chooseBassMidi,
-  chooseNextDegree,
   formatKeyName,
+  HARMONIC_PROGRESSIONS,
+  isMinorMode,
+  MELODIC_PHRASE_TEMPLATES,
   NOTE_NAMES,
   SeededRandom,
+  selectMelodicPhrase,
+  selectProgression,
   shiftModeForValence,
   voiceLeadChord,
+  type HarmonicProgression,
+  type MelodicEvent,
+  type MelodicPhraseTemplate,
   type ModeName,
+  type ProgressionSlot,
 } from './musicTheory.ts';
 import { AcousticPianoSynth } from './pianoSynth.ts';
 
@@ -29,6 +38,21 @@ function clamp(v: number, lo: number, hi: number): number {
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
+}
+
+function nearestMidiForPc(pc: number, targetMidi: number, lo = 58, hi = 84): number {
+  let best = targetMidi;
+  let bestDist = 999;
+  for (let oct = 3; oct <= 7; oct++) {
+    const cand = oct * 12 + ((pc % 12) + 12) % 12;
+    if (cand < lo || cand > hi) continue;
+    const d = Math.abs(cand - targetMidi);
+    if (d < bestDist) {
+      bestDist = d;
+      best = cand;
+    }
+  }
+  return best;
 }
 
 const NEUTRAL_WINDOW: AnalysisWindow = {
@@ -58,19 +82,34 @@ const NEUTRAL_WINDOW: AnalysisWindow = {
   excerpt: 'Condition A: Conventional procedural ambient harmony with no literary analysis input.',
 };
 
+// Undulating arpeggio wave patterns (indices into open 4-note chord voicing [low, 5th, oct/9th, 10th])
+const GLASS_EIGHTH_WAVES: number[][] = [
+  [0, 1, 2, 3, 2, 1, 2, 1], // luminous arch
+  [0, 2, 1, 3, 2, 1, 3, 2], // hypnotic Glass Hours cross-wave
+  [0, 1, 3, 2, 1, 2, 3, 2], // shimmering Metamorphosis pulse
+  [0, 1, 2, 1, 3, 2, 1, 2], // gentle rolling ascent
+];
+
+const NYMAN_TRIPLET_WAVES: number[][] = [
+  [0, 1, 2, 3, 2, 1], // sweeping 12/8 Campion wave
+  [0, 2, 1, 3, 2, 1], // tender lyrical rock
+];
+
 /**
- * Stateful, lookahead-scheduled polyphonic piano composition engine.
+ * Stateful, lookahead-scheduled polyphonic grand piano composition engine.
  *
- * Voices:
- *  1. Bass foundation (gentle anchor / fifth)
- *  2. Inner harmonic accompaniment (voice-led, style-differentiated)
- *  3. Primary melodic line (motif-derived, non-intrusive contour)
- *  4. Counterpoint / upper shimmer (independent contrary motion & dialogue echo)
+ * Compositional Architecture:
+ *  - Coherent 8-bar harmonic cycles with smooth slash-chord bass lines & A-A'-B-A form
+ *  - Curated melodic phrase templates (Glass, Nyman / Campion, Richter, Classical, Impressionist, Jazz)
+ *  - Flowing undulating arpeggios, warm bass foundations, cantabile melodies (with optional octaves),
+ *    and contrary-motion inner counterpoints
+ *  - Graceful phrase-end breathing (never choppy dead-air bars)
+ *  - Safe audio-clock damper half-pedaling aligned strictly to chord boundaries
  */
 export class SilentChaptersEngine {
   private synth: AcousticPianoSynth;
   private book: AnalyzedBook | null = null;
-  private activeBook: AnalyzedBook | null = null; // original or shuffled variant
+  private activeBook: AnalyzedBook | null = null;
   private condition: ExperimentCondition = 'C';
   private targetSettings: EngineSettings;
   private liveSettings: EngineSettings;
@@ -83,32 +122,34 @@ export class SilentChaptersEngine {
 
   // Literary progression state
   private elapsedSeconds = 0;
-  private progress = 0; // 0..1
+  private progress = 0;
   private sessionTargetSeconds = 7200;
 
-  // Musical memory & state
+  // Compositional form & musical memory
   private measureCount = 0;
   private tonicPc = 2; // D default
-  private baseMode: ModeName = 'dorian';
-  private currentMode: ModeName = 'dorian';
+  private baseMode: ModeName = 'aeolian';
+  private currentMode: ModeName = 'aeolian';
   private currentDegree = 0;
-  private prevVoicing: number[] = [57, 62, 66, 69];
-  private recentDegrees: number[] = [];
-  private recentChordKeys: string[] = [];
-  private motifIntervals: number[] = [0, 2, 4, 2, 1];
+  private currentProgression: HarmonicProgression = HARMONIC_PROGRESSIONS[0];
+  private currentPhrase: MelodicPhraseTemplate = MELODIC_PHRASE_TEMPLATES[0];
+  private currentWaveIdx = 0;
+  private useTripletWave = false;
+  private sectionIndex = 0; // 0 = A, 1 = A', 2 = B bridge, 3 = A'' reprise
+  private prevVoicing: number[] = [50, 57, 62, 65];
   private lastMelodyMidi = 69;
   private lastCounterMidi = 62;
   private lastChapterIdx = -1;
   private lastTonicShiftMeasure = 0;
-  private consecutiveSilenceMeasures = 0;
-  private currentChordSymbol = 'Dm9';
+  private currentChordSymbol = 'Dm(add9)';
   private activeNotes: number[] = [];
   private isSilencePhrase = false;
   private noveltyRolling = 0.5;
+  private recentChordKeys: string[] = [];
 
   // Recorded MIDI ring buffer (bounded to prevent memory leaks over 8+ hours)
   private midiBuffer: RecordedMidiEvent[] = [];
-  private readonly maxMidiEvents = 720;
+  private readonly maxMidiEvents = 960;
 
   // Listeners
   private onTelemetry: ((t: LiveMusicalTelemetry) => void) | null = null;
@@ -194,40 +235,45 @@ export class SilentChaptersEngine {
     this.elapsedSeconds =
       options?.startElapsedSeconds ?? this.progress * this.sessionTargetSeconds;
 
-    // Reset musical state coherently to this novel's harmonic world
+    // Anchor tonal center and initial harmonic world coherently to the novel
     if (this.condition === 'A') {
-      this.tonicPc = 0; // neutral C / Am reference
-      this.baseMode = 'major';
+      this.tonicPc = 9; // A minor / C major natural calm reference
+      this.baseMode = 'aeolian';
     } else {
       this.tonicPc = book.summary.suggestedTonicPc;
       this.baseMode = book.summary.suggestedMode;
     }
     this.currentMode = this.baseMode;
     this.currentDegree = 0;
-    this.recentDegrees = [];
-    this.recentChordKeys = [];
+    this.sectionIndex = 0;
     this.measureCount = 0;
     this.lastChapterIdx = -1;
     this.lastTonicShiftMeasure = 0;
-    this.consecutiveSilenceMeasures = 0;
+    this.recentChordKeys = [];
     this.midiBuffer = [];
 
-    // Derive initial signature motif intervals from book & seed
-    const baseShapes: number[][] = [
-      [0, 2, 4, 2, -1],
-      [0, 3, 2, 5, 3],
-      [0, -1, 2, 4, 2],
-      [0, 4, 3, 1, 2],
-      [0, 2, 5, 4, 1],
-    ];
-    this.motifIntervals = [...this.rng.pick(baseShapes)];
-    this.lastMelodyMidi = 64 + (this.tonicPc % 7);
-    this.lastCounterMidi = 57 + (this.tonicPc % 7);
-    this.prevVoicing = voiceLeadChord(
-      [this.tonicPc, (this.tonicPc + 4) % 12, (this.tonicPc + 7) % 12, (this.tonicPc + 11) % 12],
-      [],
-      60,
+    const initialWin = this.sampleInterpolatedWindow(this.progress);
+    this.currentProgression = selectProgression(
+      this.currentMode,
+      initialWin.valence,
+      initialWin.tension,
+      this.targetSettings.style,
+      this.rng,
     );
+    this.currentPhrase = selectMelodicPhrase(
+      this.targetSettings.style,
+      initialWin.tension,
+      initialWin.valence,
+      this.rng,
+    );
+    this.currentWaveIdx = Math.floor(this.rng.next() * GLASS_EIGHTH_WAVES.length);
+    this.useTripletWave = this.rng.next() < 0.35;
+
+    const thirdPc = (this.tonicPc + (isMinorMode(this.currentMode) ? 3 : 4)) % 12;
+    const fifthPc = (this.tonicPc + 7) % 12;
+    this.lastMelodyMidi = nearestMidiForPc(fifthPc, 71, 64, 79);
+    this.lastCounterMidi = nearestMidiForPc(thirdPc, 60, 52, 67);
+    this.prevVoicing = voiceLeadChord([this.tonicPc, thirdPc, fifthPc], [], 58);
 
     const styleMeta = getStyleMeta(this.targetSettings.style);
     this.synth.setStyleAcoustics(styleMeta.reverbMix, styleMeta.feltCutoffHz);
@@ -259,6 +305,14 @@ export class SilentChaptersEngine {
     if (partial.style !== undefined && partial.style !== prevStyle) {
       const styleMeta = getStyleMeta(partial.style);
       this.synth.setStyleAcoustics(styleMeta.reverbMix, styleMeta.feltCutoffHz);
+      // Gracefully choose matching melodic phrasing on the next barline
+      const win = this.sampleInterpolatedWindow(this.progress);
+      this.currentPhrase = selectMelodicPhrase(
+        partial.style,
+        win.tension,
+        win.valence,
+        this.rng,
+      );
     }
 
     if (partial.durationMode !== undefined && this.book) {
@@ -384,10 +438,6 @@ export class SilentChaptersEngine {
     return this.book.chapters[safeIdx];
   }
 
-  /**
-   * Smoothly linearly interpolates adjacent overlapping analysis windows so
-   * musical parameters never jump abruptly during reading progression.
-   */
   private sampleInterpolatedWindow(progress: number): AnalysisWindow {
     if (this.condition === 'A' || !this.activeBook || this.activeBook.windows.length === 0) {
       return NEUTRAL_WINDOW;
@@ -436,9 +486,12 @@ export class SilentChaptersEngine {
     const modePreset = getListeningModePreset(this.liveSettings.listeningMode);
     const base = this.liveSettings.tempo;
     const infl = this.condition === 'A' ? 0 : this.liveSettings.literaryInfluence;
-    // Gentle micro-rubato bounded strictly by listening mode ceiling
-    const litDelta = (win.linguisticRhythm * 0.6 + win.tension * 0.4 - 0.35) * modePreset.maxBpmDelta * infl;
-    return clamp(base + litDelta, 42, 114);
+    const litDelta = (win.linguisticRhythm * 0.6 + win.tension * 0.4 - 0.38) * modePreset.maxBpmDelta * infl;
+    // Gentle organic phrase breathing rubato: subtle forward lean mid-phrase, calm exhale at bar 8
+    const phrasePos = this.measureCount % 8;
+    const rubatoBpm =
+      phrasePos === 3 || phrasePos === 7 ? -2.2 : phrasePos === 1 || phrasePos === 5 ? 1.4 : 0;
+    return clamp(base + litDelta + rubatoBpm, 44, 114);
   }
 
   private schedulerTick(): void {
@@ -448,7 +501,6 @@ export class SilentChaptersEngine {
     const dtSec = Math.min(0.5, Math.max(0, (nowWall - this.lastTickWallMs) / 1000));
     this.lastTickWallMs = nowWall;
 
-    // Smooth live parameter interpolation (zero restarts or abrupt jumps)
     const s = this.liveSettings;
     const tg = this.targetSettings;
     const alpha = 1 - Math.exp(-dtSec * 2.2);
@@ -465,26 +517,21 @@ export class SilentChaptersEngine {
     s.style = tg.style;
     s.listeningMode = tg.listeningMode;
 
-    // Advance literary progression clock
     this.elapsedSeconds += dtSec * s.progressionRate;
     if (this.sessionTargetSeconds > 0) {
       this.progress = this.elapsedSeconds / this.sessionTargetSeconds;
       if (this.progress >= 1) {
+        this.progress = 0;
+        this.elapsedSeconds = 0;
         if (this.targetSettings.durationMode === 'continuous-library' && this.onBookComplete) {
-          this.progress = 0;
-          this.elapsedSeconds = 0;
           this.onBookComplete();
-        } else {
-          this.progress = 0;
-          this.elapsedSeconds = 0;
         }
       }
     }
 
     const audioNow = this.synth.currentTime;
-    const lookahead = 0.34;
+    const lookahead = 0.36;
     if (this.nextMeasureTime < audioNow - 0.5) {
-      // Recover cleanly after tab throttling or device sleep
       this.nextMeasureTime = audioNow + 0.08;
     }
 
@@ -495,6 +542,54 @@ export class SilentChaptersEngine {
     if (nowWall - this.lastTelemetryWallMs > 280) {
       this.emitTelemetry(false);
     }
+  }
+
+  private resolveMelodicMidi(
+    ev: MelodicEvent,
+    rootPc: number,
+    pcs: number[],
+    tonicPc: number,
+    mode: ModeName,
+    targetCenter: number,
+    allowOctaveLift: boolean,
+  ): number {
+    const scalePool = buildScalePitchPool(tonicPc, mode, 58, 86);
+    if (scalePool.length === 0) return targetCenter;
+
+    const findTonePc = (intervalCandidates: number[], fallbackIdx: number) => {
+      const hit = pcs.find((pc) => intervalCandidates.includes((pc - rootPc + 12) % 12));
+      return hit !== undefined ? hit : pcs[Math.min(fallbackIdx, pcs.length - 1)] ?? rootPc;
+    };
+
+    let midi = this.lastMelodyMidi;
+
+    if (ev.anchor === 'step') {
+      let idx = scalePool.findIndex((m) => m >= this.lastMelodyMidi);
+      if (idx === -1) idx = Math.floor(scalePool.length * 0.5);
+      idx = clamp(idx + ev.stepOffset, 2, scalePool.length - 3);
+      midi = scalePool[idx];
+    } else {
+      let pc = rootPc;
+      if (ev.anchor === 'root') pc = rootPc;
+      else if (ev.anchor === 'third') pc = findTonePc([3, 4], 1);
+      else if (ev.anchor === 'fifth') pc = findTonePc([7, 6], 2);
+      else if (ev.anchor === 'seventh') pc = findTonePc([10, 11], 3);
+      else if (ev.anchor === 'ninth') pc = findTonePc([2, 1], 1);
+
+      // Anchor near the running singing register so melodic lines connect smoothly like a vocal line
+      const anchorTarget = clamp(this.lastMelodyMidi * 0.55 + targetCenter * 0.45, 62, 79);
+      midi = nearestMidiForPc(pc, anchorTarget, 60, 82);
+    }
+
+    if (ev.octaveLift && allowOctaveLift && midi <= 71) {
+      midi += 12;
+    }
+
+    // Keep voice range warm & vocal (never shrill squeaks or muddy bass collisions)
+    while (midi > 83) midi -= 12;
+    while (midi < 60) midi += 12;
+
+    return midi;
   }
 
   private scheduleNextMeasure(measureStart: number): void {
@@ -510,7 +605,6 @@ export class SilentChaptersEngine {
     const beatsPerBar = 4;
     const barDur = beatSec * beatsPerBar;
 
-    // Blend literary features with user controls and neutral baseline
     const effValence = lerp(0.1, win.valence, infl);
     const effTension = clamp(
       lerp(0.18, win.tension * 0.85, infl) * (0.45 + s.intensity * 0.55),
@@ -518,121 +612,146 @@ export class SilentChaptersEngine {
       modePreset.maxTensionDissonance,
     );
     const effComplexity = clamp(
-      s.harmonicComplexity * 0.62 + lerp(0.45, win.harmonicComplexity, infl) * 0.38,
+      s.harmonicComplexity * 0.6 + lerp(0.45, win.harmonicComplexity, infl) * 0.4,
       0,
       1,
     );
     const effDensity = clamp(
-      s.rhythmicDensity * 0.68 + lerp(0.32, win.musicalDensity, infl) * 0.32,
-      0.08,
+      s.rhythmicDensity * 0.68 + lerp(0.45, win.musicalDensity, infl) * 0.32,
+      0.16,
       0.95,
     );
     const effPolyphony = s.polyphonicRichness;
     const effMelody = s.melodicProminence;
     const effNovelty = clamp(s.musicalNovelty * 0.72 + lerp(0.3, win.thematicNovelty, infl) * 0.28, 0, 1);
 
-    // Subtle macro tonal drift along the circle of fifths on major setting shifts / chapter boundaries
     const chapterChanged =
       this.condition !== 'A' && this.lastChapterIdx !== -1 && win.chapterIndex !== this.lastChapterIdx;
     this.lastChapterIdx = win.chapterIndex;
 
-    if (
-      this.condition !== 'A' &&
-      (this.measureCount - this.lastTonicShiftMeasure >= 16 || (chapterChanged && this.measureCount - this.lastTonicShiftMeasure >= 10))
-    ) {
-      if (win.settingShift > 0.52 || Math.abs(win.macroValence - win.valence) > 0.28 || chapterChanged) {
-        const step = win.valence >= 0 ? 7 : 5; // fifth up (bright) or fourth up (warm inward)
-        this.tonicPc = (this.tonicPc + step) % 12;
-        this.lastTonicShiftMeasure = this.measureCount;
-        // Gently vary motif shape when entering a new narrative phase
-        if (this.rng.next() < 0.65) {
-          this.motifIntervals = this.motifIntervals.map((iv, idx) =>
-            idx === 0 ? 0 : idx % 2 === 1 ? -iv : iv,
-          );
+    // ------------------------------------------------------------------
+    // SECTION BOUNDARIES (every 8 bars: A -> A' -> B -> A'')
+    // Tonal modulations & progression shifts happen ONLY at clean phrase boundaries!
+    // ------------------------------------------------------------------
+    const phraseBar = this.measureCount % 8;
+    const motifBar = this.measureCount % 4;
+    const isSectionStart = this.measureCount > 0 && phraseBar === 0;
+
+    if (isSectionStart) {
+      this.sectionIndex = (this.sectionIndex + 1) % 4;
+
+      // Update modal shading smoothly only at section start so key never flips mid-phrase
+      if (this.condition !== 'A') {
+        this.currentMode = shiftModeForValence(this.baseMode, effValence, effTension);
+      }
+
+      // Smooth macro key modulation at complete cycle boundaries (every 32 bars or new chapter)
+      const barsSinceMod = this.measureCount - this.lastTonicShiftMeasure;
+      if (
+        this.condition !== 'A' &&
+        (barsSinceMod >= 32 || (chapterChanged && barsSinceMod >= 16))
+      ) {
+        if (chapterChanged || win.settingShift > 0.48 || Math.abs(win.macroValence - win.valence) > 0.24) {
+          // Musical pivot modulation: relative major/minor or fifth/fourth along circle of fifths
+          const pivotOptions = isMinorMode(this.currentMode) ? [3, 5, 7] : [-3, 7, 5];
+          const step = this.rng.pick(pivotOptions);
+          this.tonicPc = ((this.tonicPc + step) % 12 + 12) % 12;
+          this.lastTonicShiftMeasure = this.measureCount;
         }
+      }
+
+      // Evolve progression family gently on return to A (every 4th section) or major novelty
+      if (this.sectionIndex === 0 && (this.rng.next() < 0.45 + effNovelty * 0.4 || chapterChanged)) {
+        this.currentProgression = selectProgression(
+          this.currentMode,
+          effValence,
+          effTension,
+          style,
+          this.rng,
+          this.currentProgression.id,
+        );
+        this.currentPhrase = selectMelodicPhrase(
+          style,
+          effTension,
+          effValence,
+          this.rng,
+          this.currentPhrase.id,
+        );
+        this.currentWaveIdx = (this.currentWaveIdx + 1) % GLASS_EIGHTH_WAVES.length;
+        // Occasional lush 12/8 Campion triplet wave feel!
+        this.useTripletWave =
+          (style === 'minimalist' || style === 'romantic' || style === 'impressionist') &&
+          this.rng.next() < 0.38;
       }
     }
 
-    // Gradual modal shading governed by narrative valence & tension
-    this.currentMode =
-      this.condition === 'A'
-        ? 'major'
-        : shiftModeForValence(this.baseMode, effValence, effTension);
+    // Determine active chord slot from A-section or contrasting B-section bridge
+    const usingBridge = this.sectionIndex === 2 && this.currentProgression.bridgeSlots;
+    const activeSlots: ProgressionSlot[] = usingBridge
+      ? this.currentProgression.bridgeSlots!
+      : this.currentProgression.slots;
 
-    // Decide chord change cadence (slower harmonic rhythm prevents listener fatigue)
-    const chordEveryBars = style === 'ambient' ? 2 : style === 'minimalist' ? 2 : 1;
-    const shouldAdvanceHarmony =
-      this.measureCount === 0 || this.measureCount % chordEveryBars === 0;
+    const chordHoldBars = style === 'ambient' ? 2 : 1;
+    const slotIdx = Math.floor(phraseBar / chordHoldBars) % activeSlots.length;
+    const slot = activeSlots[slotIdx];
+    const shouldChangeChord = this.measureCount === 0 || phraseBar % chordHoldBars === 0;
 
-    if (shouldAdvanceHarmony) {
-      const phraseLength = chordEveryBars * 4;
-      const phraseCadence = this.measureCount > 0 && this.measureCount % phraseLength === 0;
-      this.currentDegree = phraseCadence
-        ? 0
-        : chooseNextDegree(
-            this.currentDegree,
-            effValence,
-            effTension,
-            modePreset.cadenceAvoidance,
-            this.recentDegrees,
-            style,
-            this.rng,
-          );
-      this.recentDegrees.push(this.currentDegree);
-      if (this.recentDegrees.length > 10) this.recentDegrees.shift();
-      // Natural damper pedal lift & re-press at chord changes so harmonies breathe cleanly
-      this.synth.setPedal(false, Math.max(this.synth.currentTime, measureStart - 0.06));
-      this.synth.setPedal(
-        style !== 'baroque' && style !== 'classical' ? true : this.rng.next() < 0.72,
-        measureStart + 0.02,
-      );
-    }
+    this.currentDegree = slot.degree;
 
-    // Return to a regular rest cycle instead of dropping random measures.
-    const restInterval = s.silenceAmount > 0.55 ? 4 : s.silenceAmount > 0.35 ? 8 : 16;
-    const shouldBreathe =
-      this.measureCount > 1 &&
-      this.consecutiveSilenceMeasures < 1 &&
-      (this.measureCount % restInterval === restInterval - 1 ||
-        (chapterChanged && this.measureCount % 4 === 3));
-    this.isSilencePhrase = shouldBreathe;
-    if (shouldBreathe) {
-      this.consecutiveSilenceMeasures++;
-    } else {
-      this.consecutiveSilenceMeasures = 0;
-    }
-
-    // Build chord & smooth minimal-motion voicing
-    const { pcs, quality } = buildScaleDegreePcs(
+    // Build lush consonant chord tones with explicit slash-chord bass inversions
+    const { pcs, bassPc, quality, rootPc } = buildScaleDegreePcs(
       this.tonicPc,
       this.currentMode,
-      this.currentDegree,
+      slot.degree,
       effComplexity,
       style,
       effTension,
+      {
+        bassOffset: slot.bassOffset,
+        color: slot.color,
+        harmonicMinorV: slot.harmonicMinorV,
+      },
     );
-    const rootPc = pcs[0] ?? this.tonicPc;
     this.currentChordSymbol = `${NOTE_NAMES[rootPc]}${quality}`;
 
-    const targetCenter = Math.round(58 + effValence * 4 + (win.descriptiveDensity - 0.4) * 3 * infl);
-    const nextVoicing = voiceLeadChord(pcs, this.prevVoicing, targetCenter);
+    // Clean half-pedal change strictly synchronized at chord boundary (safe with lookahead!)
+    if (shouldChangeChord) {
+      const wantPedal = style !== 'baroque' && (style !== 'classical' || effDensity < 0.72);
+      this.synth.changePedal(Math.max(this.synth.currentTime, measureStart - 0.015), wantPedal);
+    }
 
-    // Track repetition avoidance metric
-    const chordKey = `${this.tonicPc}:${this.currentMode}:${this.currentDegree}:${quality}`;
+    // Compute voicings:
+    // 1. Open glistening harp shape for flowing arpeggios (zero muddy bass clusters!)
+    const arpeggioShape = buildOpenArpeggioVoicing(rootPc, pcs, bassPc, 48);
+    // 2. Smooth voice-led inner chord for block/rolled styles
+    const targetVoicingCenter = Math.round(58 + effValence * 3 + (win.descriptiveDensity - 0.4) * 2 * infl);
+    const nextVoicing = voiceLeadChord(pcs, this.prevVoicing, targetVoicingCenter);
+    this.prevVoicing = nextVoicing;
+
+    // Track novelty rolling metric for UI telemetry
+    const chordKey = `${this.tonicPc}:${this.currentMode}:${slot.degree}:${quality}`;
     const repeats = this.recentChordKeys.filter((k) => k === chordKey).length;
     this.recentChordKeys.push(chordKey);
-    if (this.recentChordKeys.length > 12) this.recentChordKeys.shift();
-    const instNovelty = clamp(1 - repeats * 0.32 + effNovelty * 0.25, 0.15, 0.98);
-    this.noveltyRolling = lerp(this.noveltyRolling, instNovelty, 0.25);
+    if (this.recentChordKeys.length > 16) this.recentChordKeys.shift();
+    const instNovelty = clamp(1 - repeats * 0.24 + effNovelty * 0.22, 0.2, 0.98);
+    this.noveltyRolling = lerp(this.noveltyRolling, instNovelty, 0.22);
 
-    this.prevVoicing = nextVoicing;
-    const bassMidi = chooseBassMidi(rootPc, 36, 49);
+    const bassMidi = chooseBassMidi(bassPc, 33, 47);
 
-    // Base velocity envelope (strictly bounded by listening mode ceiling)
+    // Graceful phrase breathing at the end of 8-bar periods (NEVER drops a whole bar to silence!)
+    const isPhraseEnding = phraseBar === 7 && s.silenceAmount > 0.22;
+    this.isSilencePhrase = isPhraseEnding;
+
+    // Musical phrase-level dynamic arch: swells tenderly into middle of 8-bar phrase, exhales on bar 8
+    const sectionLift =
+      this.sectionIndex === 2 ? 1.07 : this.sectionIndex === 1 ? 1.03 : this.sectionIndex === 3 ? 1.05 : 0.96;
+    const phraseArch = 0.88 + 0.16 * Math.sin(((phraseBar + 0.5) / 8) * Math.PI);
     const baseVel = clamp(
-      (0.2 + s.intensity * 0.36 + (win.intensity - 0.3) * 0.08 * infl) *
-        (chapterChanged ? 0.86 : 1),
-      0.1,
+      (0.24 + s.intensity * 0.36 + (win.intensity - 0.3) * 0.08 * infl) *
+        sectionLift *
+        phraseArch *
+        (isPhraseEnding ? 0.84 : 1.0),
+      0.14,
       modePreset.maxVelocity,
     );
 
@@ -644,8 +763,8 @@ export class SilentChaptersEngine {
       vel: number,
       role: 'bass' | 'inner' | 'melody' | 'counter' | 'shimmer',
     ) => {
-      const safeVel = clamp(vel, 0.05, modePreset.maxVelocity);
-      const tStart = measureStart + offsetSec;
+      const safeVel = clamp(vel, 0.06, modePreset.maxVelocity);
+      const tStart = measureStart + Math.max(0, offsetSec);
       this.synth.scheduleNote({
         midi,
         startTime: tStart,
@@ -669,197 +788,237 @@ export class SilentChaptersEngine {
       stepIdx % 2 === 1 ? styleMeta.swing * beatSec : 0;
 
     // ------------------------------------------------------------------
-    // VOICE 1: Bass foundation (always gentle, anchor of harmonic coherence)
+    // VOICE 1: Deep resonant Yamaha C5 bass foundation (root or inversion bass)
     // ------------------------------------------------------------------
-    if (shouldAdvanceHarmony && !shouldBreathe) {
-      playNote(bassMidi, 0, barDur * (style === 'ambient' ? 1.55 : 1.05), baseVel * 0.82, 'bass');
-      if (
-        (style === 'romantic' || style === 'classical' || effPolyphony > 0.55) &&
-        effDensity > 0.25 &&
-        this.measureCount % 2 === 0
-      ) {
-        // Gentle open fifth foundation on beat 3
+    if (shouldChangeChord) {
+      playNote(
+        bassMidi,
+        0,
+        barDur * (style === 'ambient' ? 2.15 : 1.25),
+        baseVel * 0.82,
+        'bass',
+      );
+      // Warm fifth / octave left-hand resonance for rich concert-grand depth
+      if (style !== 'ambient' && !isPhraseEnding && effPolyphony > 0.38) {
+        const supportMidi = bassMidi + 7 <= 52 ? bassMidi + 7 : bassMidi + 12;
+        if (style === 'romantic' || style === 'minimalist') {
+          playNote(supportMidi, 0.018, barDur * 0.95, baseVel * 0.54, 'bass');
+        }
+        // Subtle pulsing bass re-articulation on beat 3 drives Glass/Nyman forward motion
+        if ((style === 'minimalist' || style === 'classical') && effDensity > 0.42 && phraseBar % 2 === 0) {
+          playNote(bassMidi, beatSec * 2, barDur * 0.62, baseVel * 0.52, 'bass');
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // VOICE 2: Flowing, hypnotic inner accompaniment (style-differentiated)
+    // ------------------------------------------------------------------
+    if (style === 'minimalist') {
+      // Philip Glass / Michael Nyman / Max Richter flowing undulating arpeggios
+      const wave = this.useTripletWave
+        ? NYMAN_TRIPLET_WAVES[this.currentWaveIdx % NYMAN_TRIPLET_WAVES.length]
+        : GLASS_EIGHTH_WAVES[this.currentWaveIdx % GLASS_EIGHTH_WAVES.length];
+
+      // On phrase-ending breath, ease gracefully to 4 liquid quarter notes instead of cutting off!
+      const steps = isPhraseEnding
+        ? 4
+        : this.useTripletWave
+          ? 6
+          : effDensity < 0.28
+            ? 4
+            : 8;
+      const stepDur = barDur / steps;
+
+      for (let i = 0; i < steps; i++) {
+        const patIdx = wave[i % wave.length];
+        const midi = arpeggioShape[patIdx % arpeggioShape.length];
+        // Expressive human wave dynamics: downbeat grounded, slight crest on peak pitch
+        const waveEnv = 0.72 + 0.26 * Math.sin(((i + 0.5) / steps) * Math.PI);
+        const accent = i === 0 ? 1.06 : i === steps / 2 ? 0.98 : 0.9;
+        const humanMs = i === 0 ? 0.01 : Math.sin(i * 1.9 + this.measureCount) * 0.005;
         playNote(
-          bassMidi + 7,
-          beatSec * 2,
-          barDur * 0.58,
-          baseVel * 0.52,
-          'bass',
+          midi,
+          i * stepDur + humanMs,
+          stepDur * 2.25,
+          baseVel * 0.62 * waveEnv * accent,
+          'inner',
         );
       }
-    } else if (shouldBreathe) {
-      // Quiet solitary pedal resonance during breathing phrases
-      playNote(bassMidi, 0.08, barDur * 1.4, baseVel * 0.42, 'bass');
-    }
 
-    // ------------------------------------------------------------------
-    // VOICE 2: Inner polyphonic accompaniment (style-differentiated)
-    // ------------------------------------------------------------------
-    if (!shouldBreathe) {
-      if (style === 'classical') {
-        // Poised Alberti-inspired gentle broken figure
-        const pattern = [0, 2, 1, 2, 0, 2, 1, 2];
-        const steps = effDensity > 0.48 ? 8 : 4;
-        const stepDur = barDur / steps;
-        for (let i = 0; i < steps; i++) {
-          const midi = nextVoicing[pattern[i] % nextVoicing.length];
-          playNote(
-            midi,
-            i * stepDur,
-            stepDur * 1.45,
-            baseVel * (i % 2 === 0 ? 0.58 : 0.46),
-            'inner',
-          );
+      // Delicate upper pedal shimmer on beat 3 of alternating bars
+      if (!isPhraseEnding && this.measureCount % 2 === 1 && effPolyphony > 0.45) {
+        const hi = arpeggioShape[arpeggioShape.length - 1] + 12;
+        if (hi <= 81) {
+          playNote(hi, beatSec * 2.5, beatSec * 1.8, baseVel * 0.34, 'shimmer');
         }
-      } else if (style === 'romantic') {
-        // Lush rolled left-hand arpeggiated harmony
-        nextVoicing.forEach((m, idx) => {
-          playNote(m, idx * beatSec * 0.5, barDur * 1.15, baseVel * (0.56 - idx * 0.04), 'inner');
-        });
-        if (effDensity > 0.35 && nextVoicing.length >= 2) {
-          const mid = nextVoicing[nextVoicing.length - 1];
-          playNote(mid, beatSec * 2.5, barDur * 0.55, baseVel * 0.48, 'inner');
+      }
+    } else if (style === 'impressionist') {
+      // Liquid Debussy/Satie harp-like broken chords with floating upper harmonic bloom
+      const wave = [0, 1, 2, 3, 2, 1];
+      const steps = isPhraseEnding ? 3 : 6;
+      const stepDur = barDur / steps;
+      for (let i = 0; i < steps; i++) {
+        const m = arpeggioShape[wave[i % wave.length] % arpeggioShape.length];
+        playNote(
+          m,
+          i * stepDur + i * 0.004,
+          stepDur * 2.4,
+          baseVel * (0.58 - i * 0.02 + (i === 3 ? 0.08 : 0)),
+          'inner',
+        );
+      }
+      if (!isPhraseEnding && arpeggioShape.length >= 3) {
+        const shimmer = arpeggioShape[arpeggioShape.length - 1] + 12;
+        if (shimmer <= 82) {
+          playNote(shimmer, beatSec * 2.0, beatSec * 2.2, baseVel * 0.32, 'shimmer');
         }
-      } else if (style === 'impressionist') {
-        // A steady broken-chord pulse keeps the harmony moving without random gaps.
-        const pattern = [0, 2, 1, 2];
-        for (let i = 0; i < pattern.length; i++) {
-          const m = nextVoicing[pattern[i] % nextVoicing.length];
+      }
+    } else if (style === 'romantic') {
+      // Sweeping Chopin/Richter nocturne wave: low fifth -> tenth -> high color -> return
+      const pattern = [0, 1, 2, 3, 2, 1];
+      const steps = isPhraseEnding ? 4 : 6;
+      const stepDur = barDur / steps;
+      for (let i = 0; i < steps; i++) {
+        const m = arpeggioShape[pattern[i % pattern.length] % arpeggioShape.length];
+        const swell = 0.72 + 0.3 * Math.sin(((i + 0.5) / steps) * Math.PI);
+        playNote(
+          m,
+          i * stepDur,
+          stepDur * 2.35,
+          baseVel * 0.64 * swell,
+          'inner',
+        );
+      }
+    } else if (style === 'classical') {
+      // True flowing 8th-note Alberti accompaniment with delicate poise
+      const alberti = [0, 2, 1, 2, 0, 2, 1, 2];
+      const steps = isPhraseEnding ? 4 : 8;
+      const stepDur = barDur / steps;
+      for (let i = 0; i < steps; i++) {
+        const m = nextVoicing[alberti[i] % nextVoicing.length];
+        playNote(
+          m,
+          i * stepDur,
+          stepDur * 1.55,
+          baseVel * (i % 2 === 0 ? 0.56 : 0.44),
+          'inner',
+        );
+      }
+    } else if (style === 'ambient') {
+      // Lush Max Richter "Sleep" felt-chord cloud blooming smoothly over 2 bars
+      if (shouldChangeChord) {
+        arpeggioShape.forEach((m, idx) => {
           playNote(
             m,
-            i * beatSec,
-            beatSec * 1.15,
-            baseVel * (i === 0 ? 0.54 : 0.44),
-            'inner',
-          );
-        }
-        if (this.measureCount % 2 === 1) {
-          const hi = nextVoicing[nextVoicing.length - 1] + 12;
-          playNote(hi, beatSec * 2, beatSec * 1.5, baseVel * 0.32, 'shimmer');
-        }
-      } else if (style === 'minimalist') {
-        // Slowly evolving additive pulse cell (shifted gently each bar to prevent mechanical loops)
-        const cellLen = 2 + (this.measureCount % 2 === 0 ? 1 : 0);
-        const cell = nextVoicing.slice(0, Math.min(nextVoicing.length, cellLen + 1));
-        const subdivisions = effDensity > 0.4 ? 8 : 4;
-        const stepDur = barDur / subdivisions;
-        const phaseShift = this.measureCount % Math.max(1, cell.length);
-        for (let i = 0; i < subdivisions; i++) {
-          const m = cell[(i + phaseShift) % cell.length];
-          playNote(m, i * stepDur, stepDur * 1.85, baseVel * (i === 0 ? 0.58 : 0.44), 'inner');
-        }
-      } else if (style === 'ambient') {
-        // Expansive felt-damped harmonic cloud
-        nextVoicing.forEach((m, idx) => {
-          playNote(
-            m,
-            idx * beatSec * 0.5,
-            barDur * 1.6,
-            baseVel * 0.42,
+            idx * beatSec * 0.32,
+            barDur * 2.25,
+            baseVel * (0.48 - idx * 0.03),
             'inner',
           );
         });
-      } else if (style === 'soft-jazz') {
-        // Warm Bill Evans-style rootless comping with subtle swing
-        nextVoicing.forEach((m, idx) => {
-          playNote(m, idx * beatSec * 0.25, beatSec * 2.2, baseVel * 0.5, 'inner');
+        if (arpeggioShape.length >= 2) {
+          const high = arpeggioShape[arpeggioShape.length - 1] + 12;
+          if (high <= 82) {
+            playNote(high, beatSec * 2.5, barDur * 1.6, baseVel * 0.28, 'shimmer');
+          }
+        }
+      }
+    } else if (style === 'soft-jazz') {
+      // Warm Bill Evans rootless quartet comping with gentle subtle swing
+      nextVoicing.forEach((m, idx) => {
+        playNote(m, idx * 0.022, beatSec * 2.2, baseVel * 0.54, 'inner');
+      });
+      if (!isPhraseEnding) {
+        const compStart = 2.5 * beatSec + swingOffset(1);
+        nextVoicing.slice(0, 3).forEach((m, idx) => {
+          playNote(m, compStart + idx * 0.02, beatSec * 1.7, baseVel * 0.42, 'inner');
         });
-        if (this.measureCount % 2 === 1 && effDensity > 0.22) {
-          const compBeat = 2.5;
-          nextVoicing.slice(1).forEach((m, idx) => {
-            playNote(
-              m,
-              compBeat * beatSec + idx * beatSec * 0.25,
-              beatSec * 1.9,
-              baseVel * 0.39,
-              'inner',
-            );
-          });
-        }
-      } else {
-        // Baroque: poised lower voice walking steadily under contrapuntal lines
-        const steps = 4;
-        for (let i = 0; i < steps; i++) {
-          const m = nextVoicing[i % nextVoicing.length] - (i === 0 ? 0 : 0);
-          playNote(m, i * beatSec, beatSec * 1.15, baseVel * (i % 2 === 0 ? 0.54 : 0.44), 'inner');
-        }
+      }
+    } else {
+      // Baroque: poised flowing 8th-note harmonic bass/inner weave
+      const steps = isPhraseEnding ? 4 : 8;
+      const stepDur = barDur / steps;
+      const pat = [0, 1, 2, 1, 3, 2, 1, 0];
+      for (let i = 0; i < steps; i++) {
+        const m = arpeggioShape[pat[i] % arpeggioShape.length];
+        playNote(m, i * stepDur, stepDur * 1.35, baseVel * (i % 2 === 0 ? 0.56 : 0.46), 'inner');
       }
     }
 
     // ------------------------------------------------------------------
-    // VOICE 3: Primary melodic line (motif-derived, understated contour)
+    // VOICE 3: Singing Cantabile Melody (composed 4-bar phrases with A/A'/B/A'' form!)
     // ------------------------------------------------------------------
-    const melodicScale = buildScalePitchPool(this.tonicPc, this.currentMode, 60, 81);
-    const shouldPlayMelody =
-      !shouldBreathe && effMelody > 0.05 && this.measureCount % 4 !== 3;
-
-    if (shouldPlayMelody && melodicScale.length > 4) {
-      const noteCount = style === 'ambient' ? 1 : effDensity > 0.48 ? 4 : 2;
-
-      let curIdx = melodicScale.findIndex((m) => m >= this.lastMelodyMidi);
-      if (curIdx === -1) curIdx = Math.floor(melodicScale.length * 0.5);
-
-      const motifAnchor = this.measureCount % this.motifIntervals.length;
-      const beatSpacing = barDur / noteCount;
-      const chordToneIndices = melodicScale.flatMap((midi, idx) =>
-        pcs.includes(midi % 12) ? [idx] : [],
+    if (effMelody > 0.06) {
+      const phraseEvents = this.currentPhrase.bars[motifBar % this.currentPhrase.bars.length];
+      // Expressive register arc across sections: B bridge & A'' reprise lift gracefully
+      const targetMelCenter = Math.round(
+        70 + (this.sectionIndex === 2 ? 3 : this.sectionIndex === 3 ? 2 : 0) + effValence * 2,
       );
+      const allowOctaveLift = this.sectionIndex !== 0 || effMelody > 0.58;
 
-      for (let i = 0; i < noteCount; i++) {
-        // Controlled stepwise motion with motif recall driven by character recurrence
-        const recallMotif = this.rng.next() < 0.45 + win.characterRecurrence * 0.35 * infl;
-        const delta = recallMotif
-          ? this.motifIntervals[(motifAnchor + i) % this.motifIntervals.length]
-          : this.rng.pick([-2, -1, -1, 0, 1, 1, 2]);
-        const noveltyJump = this.rng.next() < effNovelty * 0.08 ? this.rng.pick([-3, 3]) : 0;
+      // On phrase endings, keep the first singing resolution note and let it linger
+      const eventsToPlay = isPhraseEnding ? phraseEvents.slice(0, 1) : phraseEvents;
 
-        curIdx = clamp(curIdx + Math.round((delta + noveltyJump) * 0.65), 1, melodicScale.length - 2);
-        if (i % 2 === 0 && chordToneIndices.length > 0) {
-          curIdx = chordToneIndices.reduce((closest, candidate) =>
-            Math.abs(candidate - curIdx) < Math.abs(closest - curIdx) ? candidate : closest,
-          );
-        }
-        const midi = melodicScale[curIdx];
+      for (let i = 0; i < eventsToPlay.length; i++) {
+        const ev = eventsToPlay[i];
+        const midi = this.resolveMelodicMidi(
+          ev,
+          rootPc,
+          pcs,
+          this.tonicPc,
+          this.currentMode,
+          targetMelCenter,
+          allowOctaveLift,
+        );
         this.lastMelodyMidi = midi;
 
-        const offset = i * beatSpacing + swingOffset(i);
-        const dur =
-          beatSpacing * (1.25 + win.sentenceLength * 0.8 * infl + (style === 'ambient' ? 1.4 : 0));
-        const vel =
-          baseVel *
-          (0.62 + effMelody * 0.42) *
-          (i === 0 ? 1.0 : 0.88) *
-          this.rng.range(0.86, 1.05);
+        const offset = ev.beatOffset * beatSec + (style === 'soft-jazz' ? swingOffset(i) : 0);
+        const durBeats = isPhraseEnding ? Math.max(ev.durationBeats, 3.4) : ev.durationBeats;
+        const durSec = durBeats * beatSec * (1.12 + win.sentenceLength * 0.25 * infl);
+        const melVel = clamp(
+          baseVel * (0.78 + effMelody * 0.42) * ev.velScale * this.rng.range(0.95, 1.05),
+          0.14,
+          modePreset.maxVelocity,
+        );
 
-        playNote(midi, Math.max(0, offset), dur, vel, 'melody');
+        playNote(midi, offset, durSec, melVel, 'melody');
+
+        // Signature Campion / Glass / Richter emotional octave doubling on phrase peaks!
+        const shouldDoubleOctave =
+          !isPhraseEnding &&
+          i === 0 &&
+          (this.sectionIndex === 2 || (this.sectionIndex === 1 && effMelody > 0.48) || effMelody > 0.68) &&
+          midi <= 74;
+        if (shouldDoubleOctave) {
+          playNote(midi + 12, offset + 0.01, durSec * 0.92, melVel * 0.42, 'melody');
+        }
       }
     }
 
     // ------------------------------------------------------------------
-    // VOICE 4: Independent counterpoint / dialogue answer voice
+    // VOICE 4: Gentle independent inner counterpoint / lyrical echo
     // ------------------------------------------------------------------
-    const counterInterval = effPolyphony > 0.72 || win.dialogueFreq * infl > 0.55 ? 2 : 4;
     const counterActive =
-      !shouldBreathe &&
-      effPolyphony > 0.32 &&
-      (style === 'baroque' || this.measureCount % counterInterval === counterInterval - 1);
+      !isPhraseEnding &&
+      effPolyphony > 0.42 &&
+      (style === 'baroque' || (phraseBar % 2 === 1 && style !== 'ambient'));
 
-    if (counterActive && melodicScale.length > 4) {
-      const lowerPool = buildScalePitchPool(this.tonicPc, this.currentMode, 52, 69).filter((m) =>
+    if (counterActive) {
+      const lowerPool = buildScalePitchPool(this.tonicPc, this.currentMode, 52, 67).filter((m) =>
         pcs.includes(m % 12),
       );
-      if (lowerPool.length > 3) {
-        let cIdx = lowerPool.findIndex((m) => m >= this.lastCounterMidi);
-        if (cIdx === -1) cIdx = Math.floor(lowerPool.length * 0.5);
-        const steps = style === 'baroque' ? 3 : 1;
+      if (lowerPool.length > 0) {
+        const steps = style === 'baroque' ? 2 : 1;
         for (let i = 0; i < steps; i++) {
-          // Gentle contrary motion away from melody register
-          const move = this.lastMelodyMidi > 70 ? -1 : 1;
-          cIdx = clamp(cIdx + (this.rng.next() < 0.65 ? move : -move), 0, lowerPool.length - 1);
-          const midi = lowerPool[cIdx];
-          this.lastCounterMidi = midi;
-          const off = style === 'baroque' ? (i + 0.5) * beatSec : beatSec * 2;
-          playNote(midi, off, beatSec * 1.9, baseVel * (0.45 + effPolyphony * 0.2), 'counter');
+          // Smooth contrary motion against melody register
+          const targetCounter = this.lastMelodyMidi > 72 ? 57 : 62;
+          const closest = lowerPool.reduce((best, cand) =>
+            Math.abs(cand - targetCounter) < Math.abs(best - targetCounter) ? cand : best,
+          );
+          this.lastCounterMidi = closest;
+          const off = style === 'baroque' ? (i * 2 + 1) * beatSec : beatSec * 2.5;
+          playNote(closest, off, beatSec * 1.85, baseVel * (0.42 + effPolyphony * 0.16), 'counter');
         }
       }
     }
