@@ -29,7 +29,44 @@ function pushU16(out: number[], v: number): void {
   out.push((v >>> 8) & 0xff, v & 0xff);
 }
 
-export function exportEventsToMidiBlob(events: RecordedMidiEvent[], bpm: number, title: string): Blob {
+function toAsciiBytes(text: string): number[] {
+  const safe = text.slice(0, 180);
+  const out: number[] = [];
+  for (let i = 0; i < safe.length; i++) {
+    const code = safe.charCodeAt(i);
+    out.push(code >= 32 && code <= 126 ? code : 0x3f);
+  }
+  return out;
+}
+
+export interface MidiExportMetadata {
+  engineMode?: string;
+  engineName?: string;
+  modelId?: string;
+  modelVersion?: string;
+  source?: string;
+  style?: string;
+  listeningMode?: string;
+  seed?: string;
+  bookTitle?: string;
+  bookAuthor?: string;
+  chapterTitle?: string;
+  progressPercent?: number;
+  keyName?: string;
+  temperature?: number;
+  harmonicRichness?: number;
+  polyphonicComplexity?: number;
+  literaryInfluence?: number;
+  tension?: number;
+  valence?: number;
+}
+
+export function exportEventsToMidiBlob(
+  events: RecordedMidiEvent[],
+  bpm: number,
+  title: string,
+  metadata?: MidiExportMetadata,
+): Blob {
   const ticksPerBeat = 480;
   const safeBpm = Math.max(40, Math.min(140, Math.round(bpm)));
   const usPerBeat = Math.round(60000000 / safeBpm);
@@ -58,9 +95,22 @@ export function exportEventsToMidiBlob(events: RecordedMidiEvent[], bpm: number,
   const trackData: number[] = [];
 
   // Track name meta event
-  const safeTitle = title.slice(0, 60);
-  const nameBytes = Array.from(safeTitle).map((c) => c.charCodeAt(0) & 0x7f);
+  const nameBytes = toAsciiBytes(title.slice(0, 64));
   trackData.push(0x00, 0xff, 0x03, ...writeVarLen(nameBytes.length), ...nameBytes);
+
+  // Research metadata as standard MIDI Text Meta Events (0xFF 0x01)
+  if (metadata) {
+    const lines = [
+      `SilentChapters engine=${metadata.engineName || metadata.engineMode || 'unknown'} model=${metadata.modelId || 'none'} version=${metadata.modelVersion || 'n/a'} source=${metadata.source || 'n/a'}`,
+      `style=${metadata.style || 'unknown'} mode=${metadata.listeningMode || 'unknown'} seed=${metadata.seed || 'random'} key=${metadata.keyName || 'unknown'} bpm=${safeBpm}`,
+      `book=${metadata.bookTitle || 'unknown'} author=${metadata.bookAuthor || 'unknown'} chapter=${metadata.chapterTitle || 'unknown'} progress=${metadata.progressPercent ?? 0}%`,
+      `params temp=${(metadata.temperature ?? 0).toFixed(2)} harm=${(metadata.harmonicRichness ?? 0).toFixed(2)} poly=${(metadata.polyphonicComplexity ?? 0).toFixed(2)} lit=${(metadata.literaryInfluence ?? 0).toFixed(2)} tension=${(metadata.tension ?? 0).toFixed(2)} valence=${(metadata.valence ?? 0).toFixed(2)}`,
+    ];
+    for (const line of lines) {
+      const textBytes = toAsciiBytes(line);
+      trackData.push(0x00, 0xff, 0x01, ...writeVarLen(textBytes.length), ...textBytes);
+    }
+  }
 
   // Tempo meta event
   trackData.push(

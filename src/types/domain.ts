@@ -1,8 +1,9 @@
 export type MusicalStyleId =
+  | 'developmental'
+  | 'minimalist'
   | 'classical'
   | 'romantic'
   | 'impressionist'
-  | 'minimalist'
   | 'ambient'
   | 'soft-jazz'
   | 'baroque';
@@ -22,11 +23,44 @@ export type DurationModeId =
   | 'full-novel'
   | 'continuous-library';
 
-export type ExperimentCondition = 'A' | 'B' | 'C';
+export type EngineModeId = 'neural-enhanced' | 'classic' | 'experimental';
+
+export type NeuralModelStatus =
+  | 'idle'
+  | 'downloading'
+  | 'initializing'
+  | 'ready'
+  | 'fallback'
+  | 'error'
+  | 'opt-in-required';
+
+export type NeuralSourceId =
+  | 'magenta-improv-rnn'
+  | 'classic-fallback'
+  | 'classic-procedural'
+  | 'skytnt-experimental';
+
+/**
+ * Comparison Mode conditions:
+ *  A = Classic procedural engine (baseline)
+ *  B = Neural Enhanced without literary influence
+ *  C = Neural Enhanced guided by the novel
+ *  D = Experimental engine pathway (optional)
+ */
+export type ExperimentCondition = 'A' | 'B' | 'C' | 'D';
 
 export type PianoQualityId = 'lightweight' | 'standard' | 'high';
 
 export type SampleLoadStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+export type DevelopmentalTextureId =
+  | 'flowing-arpeggios'
+  | 'gentle-counterpoint'
+  | 'sustained-chordal'
+  | 'independent-melodies'
+  | 'irregular-broken'
+  | 'sparse-contemplative'
+  | 'rich-polyphonic';
 
 export interface BookAttribution {
   source: string;
@@ -133,18 +167,23 @@ export interface EngineSettings {
   style: MusicalStyleId;
   listeningMode: ListeningModeId;
   durationMode: DurationModeId;
-  intensity: number; // 0..1
-  harmonicComplexity: number; // 0..1
+  intensity: number; // 0..1 — strictly independent from musical complexity
+  harmonicComplexity: number; // 0..1 (Harmonic richness)
   melodicProminence: number; // 0..1
   rhythmicDensity: number; // 0..1
-  polyphonicRichness: number; // 0..1
+  polyphonicRichness: number; // 0..1 (Polyphonic complexity)
   musicalNovelty: number; // 0..1
+  thematicDevelopment: number; // 0..1
+  rhythmicIndependence: number; // 0..1
+  structuralPredictability: number; // 0..1 (low = asymmetric evolving, high = clearer periodicity)
   tempo: number; // BPM 42..112
   silenceAmount: number; // 0..1
   progressionRate: number; // 0.25..4 multiplier
   literaryInfluence: number; // 0..1
   seed: string;
   pianoQuality: PianoQualityId;
+  engineMode: EngineModeId;
+  neuralTemperature: number; // 0.55..1.35
 }
 
 export interface SavedListeningSession {
@@ -163,18 +202,29 @@ export interface ExperimentRating {
   bookTitle: string;
   style: MusicalStyleId;
   listeningMode: ListeningModeId;
+  engineMode?: EngineModeId;
+  modelVersion?: string;
   condition: ExperimentCondition;
   conditionLabel: string;
   seed: string;
   listenSeconds: number;
   ratings: {
-    intrusiveness: number; // 1..7
-    repetitiveness: number; // 1..7
-    coherence: number; // 1..7
-    emotionalRichness: number; // 1..7
-    pleasantness: number; // 1..7
-    concentrationSuitability: number; // 1..7
-    continueDesire: number; // 1..7
+    musicalBeauty?: number; // 1..7
+    harmonicSophistication?: number; // 1..7
+    melodicCoherence?: number; // 1..7
+    repetitiveness: number; // 1..7 (1 evolving, 7 repetitive)
+    emotionalDepth: number; // 1..7
+    narrativeAppropriateness?: number; // 1..7
+    backgroundSuitability?: number; // 1..7
+    // Legacy aliases retained for backward compatibility with older stored trials
+    harmonicRichness?: number;
+    coherence?: number;
+    intrusiveness?: number;
+    longTermSuitability?: number;
+    emotionalRichness?: number;
+    pleasantness?: number;
+    concentrationSuitability?: number;
+    continueDesire?: number;
   };
   notes: string;
 }
@@ -199,10 +249,25 @@ export interface LiveMusicalTelemetry {
   currentExcerpt: string;
   measureCount: number;
   noveltyScore: number;
+  activeEngineLabel: string;
+  activeTexture: string;
+  activeMotifLabel: string;
+  motifBankSize: number;
+  repetitionIndex: number; // 0..1 (lower = less mechanical repetition)
   pianoLoadStatus: SampleLoadStatus;
   pianoLoadProgress: number; // 0..1
   pianoLoadedCount: number;
   pianoTotalCount: number;
   pianoQuality: PianoQualityId;
   pianoError: string | null;
+  engineMode: EngineModeId;
+  neuralModelStatus: NeuralModelStatus;
+  neuralModelLabel: string;
+  neuralModelVersion: string;
+  neuralLoadProgress: number; // 0..1
+  neuralCached: boolean;
+  neuralSource: NeuralSourceId;
+  neuralQueueDepth: number;
+  neuralError: string | null;
+  neuralInferenceMs: number | null;
 }

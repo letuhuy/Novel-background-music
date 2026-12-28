@@ -78,6 +78,18 @@ export default defineConfig(() => {
               },
             },
             {
+              urlPattern: /^https:\/\/storage\.googleapis\.com\/magentadata\/js\/checkpoints\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'silent-chapters-magenta-v1',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
               urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
               handler: 'CacheFirst',
               options: {

@@ -56,7 +56,6 @@ export function isMobileDevice(): boolean {
 }
 
 export function getDefaultPianoQuality(): PianoQualityId {
-  // Standard (3 velocity layers) is the default on supported mobile devices and balanced everywhere
   return 'standard';
 }
 
@@ -75,6 +74,15 @@ export interface StyleMeta {
 }
 
 export const MUSICAL_STYLES: StyleMeta[] = [
+  {
+    id: 'developmental',
+    label: 'Developmental Minimalism',
+    note: 'Independent four-voice polyphony, evolving motifs, and non-repeating literary harmony.',
+    defaultTempo: 68,
+    reverbMix: 0.45,
+    feltCutoffHz: 2850,
+    swing: 0.0,
+  },
   {
     id: 'minimalist',
     label: 'Cinematic Minimalism',
@@ -151,6 +159,9 @@ export interface ListeningModePreset {
     | 'melodicProminence'
     | 'rhythmicDensity'
     | 'polyphonicRichness'
+    | 'thematicDevelopment'
+    | 'rhythmicIndependence'
+    | 'structuralPredictability'
     | 'silenceAmount'
   >;
   // Hard non-intrusive ceilings enforced regardless of novel drama
@@ -164,70 +175,82 @@ export const LISTENING_MODES: ListeningModePreset[] = [
   {
     id: 'deep-focus',
     label: 'Deep focus',
-    description: 'Flowing felt piano arpeggios, restrained dynamics, no sudden turns.',
+    description: 'High compositional sophistication held at whisper-soft, unobtrusive dynamics.',
     overrides: {
-      intensity: 0.42,
-      harmonicComplexity: 0.52,
-      melodicProminence: 0.48,
-      rhythmicDensity: 0.5,
-      polyphonicRichness: 0.6,
-      silenceAmount: 0.18,
+      intensity: 0.34,
+      harmonicComplexity: 0.68,
+      melodicProminence: 0.38,
+      rhythmicDensity: 0.44,
+      polyphonicRichness: 0.72,
+      thematicDevelopment: 0.76,
+      rhythmicIndependence: 0.68,
+      structuralPredictability: 0.28,
+      silenceAmount: 0.24,
     },
-    maxVelocity: 0.52,
-    maxTensionDissonance: 0.38,
-    maxBpmDelta: 3,
-    cadenceAvoidance: 0.72,
+    maxVelocity: 0.48,
+    maxTensionDissonance: 0.48,
+    maxBpmDelta: 3.5,
+    cadenceAvoidance: 0.78,
   },
   {
     id: 'reading',
     label: 'Reading',
-    description: 'Warm, lyrical phrasing that follows narrative mood softly.',
+    description: 'Warm, evolving counterpoint that mirrors narrative arcs gently.',
     overrides: {
-      intensity: 0.5,
-      harmonicComplexity: 0.58,
-      melodicProminence: 0.58,
-      rhythmicDensity: 0.56,
-      polyphonicRichness: 0.66,
-      silenceAmount: 0.16,
+      intensity: 0.44,
+      harmonicComplexity: 0.74,
+      melodicProminence: 0.52,
+      rhythmicDensity: 0.5,
+      polyphonicRichness: 0.76,
+      thematicDevelopment: 0.8,
+      rhythmicIndependence: 0.72,
+      structuralPredictability: 0.25,
+      silenceAmount: 0.2,
     },
-    maxVelocity: 0.58,
-    maxTensionDissonance: 0.48,
+    maxVelocity: 0.56,
+    maxTensionDissonance: 0.56,
     maxBpmDelta: 5,
-    cadenceAvoidance: 0.6,
+    cadenceAvoidance: 0.68,
   },
   {
     id: 'relaxation',
     label: 'Relaxation',
-    description: 'Luminous slow waves, gentle breathing phrases, mellow warmth.',
+    description: 'Spacious harmonic drift, soft delayed resolutions, and mellow warmth.',
     overrides: {
-      intensity: 0.34,
-      harmonicComplexity: 0.46,
-      melodicProminence: 0.4,
-      rhythmicDensity: 0.36,
-      polyphonicRichness: 0.52,
-      silenceAmount: 0.28,
+      intensity: 0.28,
+      harmonicComplexity: 0.6,
+      melodicProminence: 0.34,
+      rhythmicDensity: 0.32,
+      polyphonicRichness: 0.58,
+      thematicDevelopment: 0.64,
+      rhythmicIndependence: 0.54,
+      structuralPredictability: 0.36,
+      silenceAmount: 0.34,
     },
-    maxVelocity: 0.46,
-    maxTensionDissonance: 0.28,
-    maxBpmDelta: 2,
-    cadenceAvoidance: 0.82,
+    maxVelocity: 0.44,
+    maxTensionDissonance: 0.36,
+    maxBpmDelta: 2.5,
+    cadenceAvoidance: 0.85,
   },
   {
     id: 'active-listening',
     label: 'Active listening',
-    description: 'Full expressive film-score nuance, cantabile octaves, clear motif arcs.',
+    description: 'Full expressive nuance, vivid thematic transformations, and rich four-voice interplay.',
     overrides: {
-      intensity: 0.68,
-      harmonicComplexity: 0.74,
-      melodicProminence: 0.74,
-      rhythmicDensity: 0.68,
-      polyphonicRichness: 0.8,
-      silenceAmount: 0.12,
+      intensity: 0.66,
+      harmonicComplexity: 0.86,
+      melodicProminence: 0.72,
+      rhythmicDensity: 0.64,
+      polyphonicRichness: 0.88,
+      thematicDevelopment: 0.92,
+      rhythmicIndependence: 0.84,
+      structuralPredictability: 0.18,
+      silenceAmount: 0.14,
     },
     maxVelocity: 0.74,
-    maxTensionDissonance: 0.7,
+    maxTensionDissonance: 0.76,
     maxBpmDelta: 8,
-    cadenceAvoidance: 0.4,
+    cadenceAvoidance: 0.42,
   },
 ];
 
@@ -235,7 +258,7 @@ export interface DurationOption {
   id: DurationModeId;
   label: string;
   shortLabel: string;
-  seconds: number; // 0 means dynamic (full-novel or continuous)
+  seconds: number;
 }
 
 export const DURATION_OPTIONS: DurationOption[] = [
@@ -250,22 +273,66 @@ export const DURATION_OPTIONS: DurationOption[] = [
 
 export const DEFAULT_SETTINGS: EngineSettings = {
   volume: 0.74,
-  style: 'minimalist',
+  style: 'developmental',
   listeningMode: 'deep-focus',
   durationMode: '2h',
-  intensity: 0.44,
-  harmonicComplexity: 0.54,
-  melodicProminence: 0.5,
-  rhythmicDensity: 0.52,
-  polyphonicRichness: 0.62,
-  musicalNovelty: 0.46,
-  tempo: 74,
-  silenceAmount: 0.18,
+  intensity: 0.36, // Gentle & unobtrusive by default
+  harmonicComplexity: 0.72, // Rich even when quiet!
+  melodicProminence: 0.44,
+  rhythmicDensity: 0.46,
+  polyphonicRichness: 0.74, // Sophisticated independent voices even when soft
+  musicalNovelty: 0.62,
+  thematicDevelopment: 0.78,
+  rhythmicIndependence: 0.7,
+  structuralPredictability: 0.26, // Variable-length asymmetric phrasing
+  tempo: 68,
+  silenceAmount: 0.22,
   progressionRate: 1.0,
-  literaryInfluence: 0.78,
+  literaryInfluence: 0.82,
   seed: '',
   pianoQuality: getDefaultPianoQuality(),
+  engineMode: 'neural-enhanced',
+  neuralTemperature: 0.92,
 };
+
+export interface EngineModeMeta {
+  id: 'neural-enhanced' | 'classic' | 'experimental';
+  label: string;
+  shortLabel: string;
+  description: string;
+  implementationNote: string;
+}
+
+export const ENGINE_MODES: EngineModeMeta[] = [
+  {
+    id: 'neural-enhanced',
+    label: 'Neural Enhanced',
+    shortLabel: 'Neural Enhanced',
+    description:
+      'Google Magenta ImprovRNN (5.4 MB, Apache-2.0) generates chord-conditioned melodies inside a background worker, paired with Silent Chapters harmony and automatic Classic fallback.',
+    implementationNote: 'Fully implemented · cached locally after first download',
+  },
+  {
+    id: 'classic',
+    label: 'Classic',
+    shortLabel: 'Classic',
+    description:
+      'Original zero-download procedural composition engine including Developmental Minimalism, Cinematic Minimalism, and all six classical styles.',
+    implementationNote: 'Fully implemented · instant offline playback',
+  },
+  {
+    id: 'experimental',
+    label: 'Experimental',
+    shortLabel: 'Experimental',
+    description:
+      'Explores expanded neural candidate search and higher polyphonic variation. Documents optional SkyTNT Q4 ONNX (143 MB) feasibility without forcing mobile downloads.',
+    implementationNote: 'Expanded ImprovRNN live · SkyTNT 143 MB ONNX opt-in only',
+  },
+];
+
+export function getEngineModeMeta(id: 'neural-enhanced' | 'classic' | 'experimental'): EngineModeMeta {
+  return ENGINE_MODES.find((e) => e.id === id) || ENGINE_MODES[0];
+}
 
 export function getStyleMeta(id: MusicalStyleId): StyleMeta {
   return MUSICAL_STYLES.find((s) => s.id === id) || MUSICAL_STYLES[0];
@@ -284,5 +351,5 @@ export function getTargetDurationSeconds(
   if (mode === 'full-novel') {
     return Math.max(3600, Math.round(bookReadingHours * 3600));
   }
-  return 14400; // per-book cycle length inside continuous library mode
+  return 14400;
 }

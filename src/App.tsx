@@ -18,10 +18,13 @@ import { ComparisonView } from './components/ComparisonView.tsx';
 import { ImportBookModal } from './components/ImportBookModal.tsx';
 import { NarrativeTimeline } from './components/NarrativeTimeline.tsx';
 import { OfflineNotice, PWAInstallButton } from './components/PWAInstallButton.tsx';
+import { assessSkyTntFeasibility } from './audio/engines/skytntExperimental.ts';
 import {
   DEFAULT_SETTINGS,
   DURATION_OPTIONS,
+  ENGINE_MODES,
   getDefaultPianoQuality,
+  getEngineModeMeta,
   getListeningModePreset,
   getPianoQualityMeta,
   getStyleMeta,
@@ -33,6 +36,7 @@ import type {
   AnalyzedBook,
   BookCatalogItem,
   DurationModeId,
+  EngineModeId,
   EngineSettings,
   ExperimentCondition,
   ListeningModeId,
@@ -60,25 +64,40 @@ const INITIAL_TELEMETRY: LiveMusicalTelemetry = {
   progress: 0,
   elapsedSeconds: 0,
   sessionTargetSeconds: 7200,
-  currentKeyName: 'D Dorian',
+  currentKeyName: 'D Aeolian',
   currentChordSymbol: 'Dm9',
-  currentBpm: 60,
+  currentBpm: 68,
   currentTension: 0.2,
   currentValence: 0.1,
   currentDensity: 0.3,
-  currentComplexity: 0.45,
+  currentComplexity: 0.72,
   activeNotes: [],
   isSilencePhrase: false,
   lastMotifWord: '',
   currentExcerpt: '',
   measureCount: 0,
-  noveltyScore: 0.5,
+  noveltyScore: 0.85,
+  activeEngineLabel: 'Developmental Minimalism',
+  activeTexture: 'Independent melodies',
+  activeMotifLabel: 'Opening theme',
+  motifBankSize: 0,
+  repetitionIndex: 0.12,
   pianoLoadStatus: 'idle',
   pianoLoadProgress: 0,
   pianoLoadedCount: 0,
   pianoTotalCount: 51,
   pianoQuality: getDefaultPianoQuality(),
   pianoError: null,
+  engineMode: 'neural-enhanced',
+  neuralModelStatus: 'idle',
+  neuralModelLabel: 'Magenta ImprovRNN',
+  neuralModelVersion: 'magenta-music-rnn-1.23.1',
+  neuralLoadProgress: 0,
+  neuralCached: false,
+  neuralSource: 'classic-fallback',
+  neuralQueueDepth: 0,
+  neuralError: null,
+  neuralInferenceMs: null,
 };
 
 interface SliderRowProps {
@@ -251,6 +270,8 @@ export function App() {
               volume: settingsRef.current.volume,
               seed: settingsRef.current.seed,
               pianoQuality: settingsRef.current.pianoQuality,
+              engineMode: settingsRef.current.engineMode,
+              neuralTemperature: settingsRef.current.neuralTemperature,
             },
             updatedAt: new Date().toISOString(),
           };
@@ -455,6 +476,17 @@ export function App() {
     if (wasPlaying) engineRef.current.start();
   };
 
+  const handleNavigate = (nextView: AppView) => {
+    setView(nextView);
+    if (engineRef.current) {
+      if (nextView === 'compare') {
+        engineRef.current.setComparisonMode(true);
+      } else {
+        engineRef.current.setComparisonMode(false);
+      }
+    }
+  };
+
   const handleExportMidi = () => {
     try {
       const blob = engineRef.current?.exportMidiBlob();
@@ -502,6 +534,8 @@ export function App() {
   const resumeSession = resumeId ? sessionsMap[resumeId] : null;
   const currentStyleMeta = getStyleMeta(settings.style);
   const currentModePreset = getListeningModePreset(settings.listeningMode);
+  const currentEngineMeta = getEngineModeMeta(settings.engineMode);
+  const skyTntInfo = useMemo(() => assessSkyTntFeasibility(), []);
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#211D1A]">
@@ -528,7 +562,7 @@ export function App() {
               <button
                 key={id}
                 type="button"
-                onClick={() => setView(id)}
+                onClick={() => handleNavigate(id)}
                 className={`border-b py-1 text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   view === id
                     ? 'border-[#1E332B] font-medium text-[#211D1A]'
@@ -567,7 +601,7 @@ export function App() {
             <button
               key={id}
               type="button"
-              onClick={() => setView(id)}
+              onClick={() => handleNavigate(id)}
               className={`px-2 py-1 text-xs whitespace-nowrap shrink-0 cursor-pointer ${
                 view === id ? 'font-medium text-[#1E332B] underline underline-offset-4' : 'text-[#5F574F]'
               }`}
@@ -784,7 +818,7 @@ export function App() {
                     <div className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-[#DDD5C7] pb-5 text-sm text-[#211D1A]">
                       <span className="font-serif text-lg italic">{telemetry.currentChapterTitle}</span>
                       <span className="text-[#B9AF9E]" aria-hidden="true">·</span>
-                      <span className="text-xs text-[#5F574F]">{currentStyleMeta.label}</span>
+                      <span className="text-xs text-[#5F574F]">{telemetry.activeEngineLabel}</span>
                       <span className="text-[#B9AF9E]" aria-hidden="true">·</span>
                       <span className="text-xs text-[#5F574F]">{currentModePreset.label}</span>
                       {condition !== 'C' && (
@@ -947,53 +981,117 @@ export function App() {
                       {currentStyleMeta.note} {currentModePreset.description}
                     </p>
 
-                    {/* Acoustic Grand Piano Quality & Audition Controls */}
-                    <div className="mt-5 flex flex-col gap-3 border-t border-[#EAE3D7] pt-5 sm:flex-row sm:items-end sm:justify-between">
-                      <label className="block max-w-xs flex-1 text-xs text-[#5F574F]">
-                        Piano sample quality
+                    {/* Composition Engine & Acoustic Grand Piano Controls */}
+                    <div className="mt-5 grid gap-4 border-t border-[#EAE3D7] pt-5 sm:grid-cols-2">
+                      <label className="block text-xs text-[#5F574F]">
+                        Composition engine
                         <select
-                          value={settings.pianoQuality}
+                          value={settings.engineMode}
                           onChange={(e) =>
-                            handlePianoQualityChange(e.target.value as PianoQualityId)
+                            updateSettings({ engineMode: e.target.value as EngineModeId })
                           }
                           className="mt-1.5 w-full rounded-[3px] border border-[#DDD5C7] bg-[#FBF9F5] px-3 py-2 text-sm text-[#211D1A] outline-none focus:border-[#1E332B]"
                         >
-                          {PIANO_QUALITIES.map((q) => (
-                            <option key={q.id} value={q.id}>
-                              {q.label} — {q.layersLabel} ({q.sizeLabel})
+                          {ENGINE_MODES.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.label}
                             </option>
                           ))}
                         </select>
                       </label>
 
-                      <button
-                        type="button"
-                        onClick={() => void handleSoundTest()}
-                        disabled={isTestingPiano}
-                        className="inline-flex h-[38px] items-center justify-center gap-2 rounded-[3px] border border-[#1E332B]/35 bg-[#FBF9F5] px-4 text-xs font-medium text-[#1E332B] transition-colors hover:border-[#1E332B] hover:bg-[#EFEBE2] disabled:opacity-55 whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Play className="h-3.5 w-3.5" />
-                        {isTestingPiano ? 'Playing sound test…' : 'Test piano sound'}
-                      </button>
+                      <div className="flex items-end gap-2">
+                        <label className="block flex-1 text-xs text-[#5F574F]">
+                          Piano sample quality
+                          <select
+                            value={settings.pianoQuality}
+                            onChange={(e) =>
+                              handlePianoQualityChange(e.target.value as PianoQualityId)
+                            }
+                            className="mt-1.5 w-full rounded-[3px] border border-[#DDD5C7] bg-[#FBF9F5] px-3 py-2 text-sm text-[#211D1A] outline-none focus:border-[#1E332B]"
+                          >
+                            {PIANO_QUALITIES.map((q) => (
+                              <option key={q.id} value={q.id}>
+                                {q.label} — {q.layersLabel} ({q.sizeLabel})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleSoundTest()}
+                          disabled={isTestingPiano}
+                          className="inline-flex h-[38px] items-center justify-center gap-1.5 rounded-[3px] border border-[#1E332B]/35 bg-[#FBF9F5] px-3.5 text-xs font-medium text-[#1E332B] transition-colors hover:border-[#1E332B] hover:bg-[#EFEBE2] disabled:opacity-55 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <Play className="h-3.5 w-3.5" />
+                          {isTestingPiano ? 'Testing…' : 'Test piano'}
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#7E756B]">
-                      <span>
-                        Salamander Grand Piano V3 (Yamaha C5) ·{' '}
-                        {getPianoQualityMeta(settings.pianoQuality).layersLabel}
-                      </span>
-                      {telemetry.pianoLoadStatus === 'loading' && (
-                        <span className="font-mono text-[#1E332B] tabular-nums">
-                          · Caching samples {Math.round(telemetry.pianoLoadProgress * 100)}% (
-                          {telemetry.pianoLoadedCount}/{telemetry.pianoTotalCount})
+                    <div className="mt-2.5 space-y-1 text-[11px] text-[#7E756B]">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <span>{currentEngineMeta.implementationNote}</span>
+                        {settings.engineMode !== 'classic' &&
+                          telemetry.neuralModelStatus === 'downloading' && (
+                            <span className="font-mono text-[#1E332B] tabular-nums">
+                              · Downloading Magenta ImprovRNN{' '}
+                              {Math.round(telemetry.neuralLoadProgress * 100)}% (5.4 MB)
+                            </span>
+                          )}
+                        {settings.engineMode !== 'classic' &&
+                          telemetry.neuralModelStatus === 'initializing' && (
+                            <span className="text-[#1E332B]">· Initializing worker…</span>
+                          )}
+                        {settings.engineMode !== 'classic' &&
+                          telemetry.neuralModelStatus === 'ready' && (
+                            <span className="text-[#1E332B]">
+                              · {telemetry.neuralModelLabel} ready
+                              {telemetry.neuralCached ? ' (cached locally)' : ''}
+                            </span>
+                          )}
+                        {settings.engineMode !== 'classic' &&
+                          telemetry.neuralModelStatus === 'fallback' && (
+                            <>
+                              <span className="text-[#7A351E]">
+                                · Using Classic fallback ({telemetry.neuralError || 'offline'})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => engineRef.current?.retryNeuralModel()}
+                                className="underline underline-offset-2 text-[#1E332B] cursor-pointer"
+                              >
+                                Retry model
+                              </button>
+                            </>
+                          )}
+                      </div>
+
+                      {settings.engineMode === 'experimental' && (
+                        <p className="text-[11px] text-[#5F574F]">
+                          {skyTntInfo.statusLabel}: {skyTntInfo.explanation}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span>
+                          Salamander Grand Piano V3 (Yamaha C5) ·{' '}
+                          {getPianoQualityMeta(settings.pianoQuality).layersLabel}
                         </span>
-                      )}
-                      {telemetry.pianoLoadStatus === 'ready' && (
-                        <span>· Cached locally</span>
-                      )}
-                      {telemetry.pianoError && (
-                        <span className="text-[#7A351E]">· {telemetry.pianoError}</span>
-                      )}
+                        {telemetry.pianoLoadStatus === 'loading' && (
+                          <span className="font-mono text-[#1E332B] tabular-nums">
+                            · Caching samples {Math.round(telemetry.pianoLoadProgress * 100)}% (
+                            {telemetry.pianoLoadedCount}/{telemetry.pianoTotalCount})
+                          </span>
+                        )}
+                        {telemetry.pianoLoadStatus === 'ready' && (
+                          <span>· Cached locally</span>
+                        )}
+                        {telemetry.pianoError && (
+                          <span className="text-[#7A351E]">· {telemetry.pianoError}</span>
+                        )}
+                      </div>
                     </div>
                     {pianoTestNotice && (
                       <p className="mt-2 text-xs text-[#1E332B]">{pianoTestNotice}</p>
@@ -1040,7 +1138,7 @@ export function App() {
                           Composition parameters
                         </h2>
                         <p className="mt-1 text-xs text-[#5F574F]">
-                          All adjustments transition smoothly during playback without restarting.
+                          Musical complexity stays independent of intensity — keep playback quiet while raising harmonic and polyphonic depth.
                         </p>
                       </div>
                       <button
@@ -1063,18 +1161,19 @@ export function App() {
                       </button>
                     </div>
 
+                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-[#EAE3D7] pb-4 font-mono text-[11px] text-[#7E756B] tabular-nums">
+                      <span>Texture: {telemetry.activeTexture}</span>
+                      <span>·</span>
+                      <span>Motif: {telemetry.activeMotifLabel}</span>
+                      <span>·</span>
+                      <span>Bank: {telemetry.motifBankSize}</span>
+                      <span>·</span>
+                      <span>Novelty: {Math.round((1 - telemetry.repetitionIndex) * 100)}%</span>
+                    </div>
+
                     <div className="mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
                       <SliderRow
-                        label="Musical intensity"
-                        valueLabel={`${Math.round(settings.intensity * 100)}%`}
-                        min={0.05}
-                        max={1}
-                        step={0.01}
-                        value={settings.intensity}
-                        onChange={(v) => updateSettings({ intensity: v })}
-                      />
-                      <SliderRow
-                        label="Harmonic complexity"
+                        label="Harmonic richness"
                         valueLabel={`${Math.round(settings.harmonicComplexity * 100)}%`}
                         min={0}
                         max={1}
@@ -1083,25 +1182,7 @@ export function App() {
                         onChange={(v) => updateSettings({ harmonicComplexity: v })}
                       />
                       <SliderRow
-                        label="Melodic prominence"
-                        valueLabel={`${Math.round(settings.melodicProminence * 100)}%`}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={settings.melodicProminence}
-                        onChange={(v) => updateSettings({ melodicProminence: v })}
-                      />
-                      <SliderRow
-                        label="Rhythmic density"
-                        valueLabel={`${Math.round(settings.rhythmicDensity * 100)}%`}
-                        min={0.05}
-                        max={1}
-                        step={0.01}
-                        value={settings.rhythmicDensity}
-                        onChange={(v) => updateSettings({ rhythmicDensity: v })}
-                      />
-                      <SliderRow
-                        label="Polyphonic richness"
+                        label="Polyphonic complexity"
                         valueLabel={`${Math.round(settings.polyphonicRichness * 100)}%`}
                         min={0}
                         max={1}
@@ -1119,9 +1200,72 @@ export function App() {
                         onChange={(v) => updateSettings({ musicalNovelty: v })}
                       />
                       <SliderRow
+                        label="Thematic development"
+                        valueLabel={`${Math.round(settings.thematicDevelopment * 100)}%`}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={settings.thematicDevelopment}
+                        onChange={(v) => updateSettings({ thematicDevelopment: v })}
+                      />
+                      <SliderRow
+                        label="Rhythmic independence"
+                        valueLabel={`${Math.round(settings.rhythmicIndependence * 100)}%`}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={settings.rhythmicIndependence}
+                        onChange={(v) => updateSettings({ rhythmicIndependence: v })}
+                      />
+                      <SliderRow
+                        label="Structural predictability"
+                        valueLabel={`${Math.round(settings.structuralPredictability * 100)}%`}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={settings.structuralPredictability}
+                        onChange={(v) => updateSettings({ structuralPredictability: v })}
+                      />
+                      <SliderRow
+                        label="Literary influence"
+                        valueLabel={`${Math.round(settings.literaryInfluence * 100)}%`}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={settings.literaryInfluence}
+                        onChange={(v) => updateSettings({ literaryInfluence: v })}
+                      />
+                      <SliderRow
+                        label="Melodic prominence"
+                        valueLabel={`${Math.round(settings.melodicProminence * 100)}%`}
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={settings.melodicProminence}
+                        onChange={(v) => updateSettings({ melodicProminence: v })}
+                      />
+                      <SliderRow
+                        label="Musical intensity"
+                        valueLabel={`${Math.round(settings.intensity * 100)}%`}
+                        min={0.05}
+                        max={1}
+                        step={0.01}
+                        value={settings.intensity}
+                        onChange={(v) => updateSettings({ intensity: v })}
+                      />
+                      <SliderRow
+                        label="Rhythmic density"
+                        valueLabel={`${Math.round(settings.rhythmicDensity * 100)}%`}
+                        min={0.08}
+                        max={1}
+                        step={0.01}
+                        value={settings.rhythmicDensity}
+                        onChange={(v) => updateSettings({ rhythmicDensity: v })}
+                      />
+                      <SliderRow
                         label="Tempo"
                         valueLabel={`${Math.round(settings.tempo)} BPM`}
-                        min={42}
+                        min={44}
                         max={108}
                         step={1}
                         value={settings.tempo}
@@ -1146,13 +1290,13 @@ export function App() {
                         onChange={(v) => updateSettings({ progressionRate: v })}
                       />
                       <SliderRow
-                        label="Strength of literary influence"
-                        valueLabel={`${Math.round(settings.literaryInfluence * 100)}%`}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={settings.literaryInfluence}
-                        onChange={(v) => updateSettings({ literaryInfluence: v })}
+                        label="Neural phrasing freedom"
+                        valueLabel={settings.neuralTemperature.toFixed(2)}
+                        min={0.6}
+                        max={1.28}
+                        step={0.02}
+                        value={settings.neuralTemperature}
+                        onChange={(v) => updateSettings({ neuralTemperature: v })}
                       />
 
                       {/* Deterministic Seed */}

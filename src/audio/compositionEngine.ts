@@ -1,13 +1,21 @@
-import { buildShuffledBook } from '../analysis/analyzer.ts';
-import { getListeningModePreset, getStyleMeta, getTargetDurationSeconds } from '../config/presets.ts';
+import { getEngineModeMeta, getListeningModePreset, getStyleMeta, getTargetDurationSeconds } from '../config/presets.ts';
 import type {
   AnalysisWindow,
   AnalyzedBook,
+  EngineModeId,
   EngineSettings,
   ExperimentCondition,
   LiveMusicalTelemetry,
+  MusicalStyleId,
+  NeuralSourceId,
   PianoQualityId,
 } from '../types/domain.ts';
+import {
+  DevelopmentalMinimalismEngine,
+  type DevelopmentalTelemetrySnapshot,
+} from './developmentalEngine.ts';
+import { MagentaWorkerClient } from './engines/magentaClient.ts';
+import { NeuralEnhancedEngine } from './engines/neuralEnhancedEngine.ts';
 import { exportEventsToMidiBlob, type RecordedMidiEvent } from './midiExport.ts';
 import {
   buildOpenArpeggioVoicing,
@@ -77,9 +85,9 @@ const NEUTRAL_WINDOW: AnalysisWindow = {
   thematicNovelty: 0.35,
   harmonicComplexity: 0.45,
   musicalDensity: 0.32,
-  dominantTheme: 'Neutral Ambient',
+  dominantTheme: 'Neutral Developmental',
   topMotifWord: 'pulse',
-  excerpt: 'Condition A: Conventional procedural ambient harmony with no literary analysis input.',
+  excerpt: 'Condition B: Developmental Minimalism running with independent voices and motif memory without literary influence.',
 };
 
 // Undulating arpeggio wave patterns (indices into open 4-note chord voicing [low, 5th, oct/9th, 10th])
@@ -147,21 +155,47 @@ export class SilentChaptersEngine {
   private noveltyRolling = 0.5;
   private recentChordKeys: string[] = [];
 
+  // New Developmental Minimalism engine (4-voice polyphony + persistent motif memory)
+  private devEngine: DevelopmentalMinimalismEngine;
+  private magentaClient: MagentaWorkerClient;
+  private neuralEngine: NeuralEnhancedEngine;
+  private lastNeuralSource: NeuralSourceId = 'classic-procedural';
+  private comparisonMode = false;
+  private lastDevTelemetry: DevelopmentalTelemetrySnapshot = {
+    keyName: 'D Aeolian',
+    chordSymbol: 'Dm9',
+    bpm: 68,
+    activeTexture: 'independent-melodies',
+    activeTextureLabel: 'Independent melodies',
+    activeMotifLabel: 'Opening theme',
+    motifBankSize: 0,
+    repetitionIndex: 0.1,
+    isBreathing: false,
+    lastNotes: [],
+  };
+
   // Recorded MIDI ring buffer (bounded to prevent memory leaks over 8+ hours)
   private midiBuffer: RecordedMidiEvent[] = [];
-  private readonly maxMidiEvents = 960;
+  private readonly maxMidiEvents = 4096;
 
   // Listeners
   private onTelemetry: ((t: LiveMusicalTelemetry) => void) | null = null;
   private onBookComplete: (() => void) | null = null;
   private lastTelemetryWallMs = 0;
   private boundRecoveryHandler: (() => void) | null = null;
+  private unsubscribeNeuralStatus: (() => void) | null = null;
 
   constructor(initialSettings: EngineSettings) {
     this.targetSettings = { ...initialSettings };
     this.liveSettings = { ...initialSettings };
+    this.devEngine = new DevelopmentalMinimalismEngine(2, 'aeolian', this.rng);
+    this.magentaClient = new MagentaWorkerClient();
+    this.neuralEngine = new NeuralEnhancedEngine(2, 'aeolian', this.magentaClient);
     this.synth = new AcousticPianoSynth(initialSettings.pianoQuality);
     this.synth.setOnLoadStateChange(() => {
+      this.emitTelemetry(true);
+    });
+    this.unsubscribeNeuralStatus = this.magentaClient.onStatusChange(() => {
       this.emitTelemetry(true);
     });
 
@@ -222,10 +256,7 @@ export class SilentChaptersEngine {
       : `${book.id}:${Date.now()}:${Math.random()}`;
     this.rng = new SeededRandom(seedToken);
 
-    this.activeBook =
-      this.condition === 'B'
-        ? buildShuffledBook(book, `${book.id}:${effectiveSeed || 'shuffle'}`)
-        : book;
+    this.activeBook = book;
 
     this.progress = clamp(options?.startProgress ?? 0, 0, 0.999);
     this.sessionTargetSeconds = getTargetDurationSeconds(
@@ -236,8 +267,9 @@ export class SilentChaptersEngine {
       options?.startElapsedSeconds ?? this.progress * this.sessionTargetSeconds;
 
     // Anchor tonal center and initial harmonic world coherently to the novel
-    if (this.condition === 'A') {
-      this.tonicPc = 9; // A minor / C major natural calm reference
+    // In Comparison Mode Condition B (Developmental without literature), use a neutral key
+    if (this.comparisonMode && this.condition === 'B') {
+      this.tonicPc = 9; // A minor / C major neutral reference
       this.baseMode = 'aeolian';
     } else {
       this.tonicPc = book.summary.suggestedTonicPc;
@@ -252,16 +284,35 @@ export class SilentChaptersEngine {
     this.recentChordKeys = [];
     this.midiBuffer = [];
 
+    // Initialize Classic & Neural Enhanced engines cleanly with same seed & starting key
+    this.devEngine.reset(this.tonicPc, this.currentMode, this.rng);
+    this.neuralEngine.reset(this.tonicPc, this.currentMode, seedToken);
+    this.neuralEngine.setExperimentalBoost(this.getEffectiveEngineMode() === 'experimental');
+    this.lastDevTelemetry = {
+      keyName: formatKeyName(this.tonicPc, this.currentMode),
+      chordSymbol: `${NOTE_NAMES[this.tonicPc]}${isMinorMode(this.currentMode) ? 'm9' : 'maj7'}`,
+      bpm: Math.round(this.targetSettings.tempo),
+      activeTexture: 'independent-melodies',
+      activeTextureLabel: 'Independent melodies',
+      activeMotifLabel: 'Opening theme',
+      motifBankSize: 0,
+      repetitionIndex: 0.1,
+      isBreathing: false,
+      lastNotes: [],
+    };
+
     const initialWin = this.sampleInterpolatedWindow(this.progress);
+    const cinStyle: MusicalStyleId =
+      this.comparisonMode && this.condition === 'A' ? 'minimalist' : this.targetSettings.style;
     this.currentProgression = selectProgression(
       this.currentMode,
       initialWin.valence,
       initialWin.tension,
-      this.targetSettings.style,
+      cinStyle === 'developmental' ? 'minimalist' : cinStyle,
       this.rng,
     );
     this.currentPhrase = selectMelodicPhrase(
-      this.targetSettings.style,
+      cinStyle === 'developmental' ? 'minimalist' : cinStyle,
       initialWin.tension,
       initialWin.valence,
       this.rng,
@@ -275,15 +326,49 @@ export class SilentChaptersEngine {
     this.lastCounterMidi = nearestMidiForPc(thirdPc, 60, 52, 67);
     this.prevVoicing = voiceLeadChord([this.tonicPc, thirdPc, fifthPc], [], 58);
 
-    const styleMeta = getStyleMeta(this.targetSettings.style);
+    const styleMeta = getStyleMeta(this.getEffectiveStyle());
     this.synth.setStyleAcoustics(styleMeta.reverbMix, styleMeta.feltCutoffHz);
     this.synth.setVolume(this.targetSettings.volume);
 
     this.emitTelemetry(true);
   }
 
+  setComparisonMode(enabled: boolean): void {
+    this.comparisonMode = enabled;
+    const styleMeta = getStyleMeta(this.getEffectiveStyle());
+    this.synth.setStyleAcoustics(styleMeta.reverbMix, styleMeta.feltCutoffHz);
+    this.emitTelemetry(true);
+  }
+
+  private getEffectiveEngineMode(): EngineModeId {
+    if (this.comparisonMode) {
+      if (this.condition === 'A') return 'classic';
+      if (this.condition === 'D') return 'experimental';
+      return 'neural-enhanced';
+    }
+    return this.targetSettings.engineMode || 'neural-enhanced';
+  }
+
+  private getEffectiveStyle(): MusicalStyleId {
+    return this.targetSettings.style;
+  }
+
+  private isUsingNeural(): boolean {
+    const mode = this.getEffectiveEngineMode();
+    return mode === 'neural-enhanced' || mode === 'experimental';
+  }
+
+  private isUsingDevelopmental(): boolean {
+    return !this.isUsingNeural() && this.getEffectiveStyle() === 'developmental';
+  }
+
+  retryNeuralModel(): void {
+    this.magentaClient.retry();
+  }
+
   setCondition(condition: ExperimentCondition, resetPosition = true): void {
     this.condition = condition;
+    this.comparisonMode = true;
     if (this.book) {
       this.loadBook(this.book, {
         startProgress: resetPosition ? 0 : this.progress,
@@ -327,6 +412,18 @@ export class SilentChaptersEngine {
       void this.synth.setQuality(partial.pianoQuality);
     }
 
+    if (partial.engineMode !== undefined) {
+      this.liveSettings.engineMode = partial.engineMode;
+      this.neuralEngine.setExperimentalBoost(partial.engineMode === 'experimental');
+      if (partial.engineMode === 'neural-enhanced' || partial.engineMode === 'experimental') {
+        this.magentaClient.initialize();
+      }
+    }
+
+    if (partial.neuralTemperature !== undefined) {
+      this.liveSettings.neuralTemperature = partial.neuralTemperature;
+    }
+
     this.emitTelemetry(true);
   }
 
@@ -360,6 +457,11 @@ export class SilentChaptersEngine {
       void this.synth.loadSamples(this.targetSettings.pianoQuality);
     }
 
+    // Begin non-blocking Magenta checkpoint download/cache in background worker
+    if (this.isUsingNeural()) {
+      this.magentaClient.initialize();
+    }
+
     if (this.schedulerId !== null) {
       window.clearInterval(this.schedulerId);
     }
@@ -385,45 +487,109 @@ export class SilentChaptersEngine {
     const win = this.sampleInterpolatedWindow(this.progress);
     const chapter = this.getCurrentChapter(win.chapterIndex);
     const loadState = this.synth.getLoadState();
+    const neuralSnap = this.magentaClient.getStatus();
+    const effEngineMode = this.getEffectiveEngineMode();
+    const useRichTelemetry = this.isUsingNeural() || this.isUsingDevelopmental();
+    const noLit = this.comparisonMode && this.condition === 'B';
+    const engineLabel = this.comparisonMode
+      ? this.condition === 'A'
+        ? 'Classic Procedural'
+        : this.condition === 'B'
+          ? 'Neural Enhanced (no literature)'
+          : this.condition === 'D'
+            ? 'Experimental (extended neural)'
+            : 'Neural Enhanced (novel-guided)'
+      : `${getEngineModeMeta(effEngineMode).shortLabel} · ${getStyleMeta(this.targetSettings.style).label}`;
+
     return {
       currentChapterIndex: win.chapterIndex,
-      currentChapterTitle:
-        this.condition === 'A'
-          ? 'Baseline Ambient Stream'
-          : chapter?.title || 'Opening',
+      currentChapterTitle: noLit
+        ? 'Neural Stream (No Novel)'
+        : chapter?.title || 'Opening',
       currentWindowIndex: win.idx,
       progress: this.progress,
       elapsedSeconds: this.elapsedSeconds,
       sessionTargetSeconds: this.sessionTargetSeconds,
-      currentKeyName: formatKeyName(this.tonicPc, this.currentMode),
-      currentChordSymbol: this.currentChordSymbol,
-      currentBpm: Math.round(this.getEffectiveBpm(win)),
+      currentKeyName: useRichTelemetry
+        ? this.lastDevTelemetry.keyName
+        : formatKeyName(this.tonicPc, this.currentMode),
+      currentChordSymbol: useRichTelemetry
+        ? this.lastDevTelemetry.chordSymbol
+        : this.currentChordSymbol,
+      currentBpm: useRichTelemetry
+        ? this.lastDevTelemetry.bpm
+        : Math.round(this.getEffectiveBpm(win)),
       currentTension: win.tension,
       currentValence: win.valence,
       currentDensity: win.musicalDensity,
       currentComplexity: win.harmonicComplexity,
-      activeNotes: this.activeNotes,
-      isSilencePhrase: this.isSilencePhrase,
+      activeNotes: useRichTelemetry ? this.lastDevTelemetry.lastNotes : this.activeNotes,
+      isSilencePhrase: useRichTelemetry ? this.lastDevTelemetry.isBreathing : this.isSilencePhrase,
       lastMotifWord: win.topMotifWord,
       currentExcerpt: win.excerpt,
       measureCount: this.measureCount,
-      noveltyScore: this.noveltyRolling,
+      noveltyScore: useRichTelemetry
+        ? clamp(1 - this.lastDevTelemetry.repetitionIndex, 0.05, 0.99)
+        : this.noveltyRolling,
+      activeEngineLabel: engineLabel,
+      activeTexture: useRichTelemetry ? this.lastDevTelemetry.activeTextureLabel : 'Structured cycle',
+      activeMotifLabel: useRichTelemetry ? this.lastDevTelemetry.activeMotifLabel : 'Phrase template',
+      motifBankSize: useRichTelemetry ? this.lastDevTelemetry.motifBankSize : 0,
+      repetitionIndex: useRichTelemetry
+        ? this.lastDevTelemetry.repetitionIndex
+        : clamp(1 - this.noveltyRolling, 0.05, 0.95),
       pianoLoadStatus: loadState.status,
       pianoLoadProgress: loadState.progress,
       pianoLoadedCount: loadState.loadedCount,
       pianoTotalCount: loadState.totalCount,
       pianoQuality: loadState.quality,
       pianoError: loadState.error,
+      engineMode: effEngineMode,
+      neuralModelStatus: effEngineMode === 'classic' ? 'idle' : neuralSnap.status,
+      neuralModelLabel: neuralSnap.modelLabel,
+      neuralModelVersion: neuralSnap.modelVersion,
+      neuralLoadProgress: neuralSnap.progress,
+      neuralCached: neuralSnap.cached,
+      neuralSource: effEngineMode === 'classic' ? 'classic-procedural' : this.lastNeuralSource,
+      neuralQueueDepth: this.neuralEngine.getQueueDepth(),
+      neuralError: neuralSnap.error,
+      neuralInferenceMs: neuralSnap.lastInferenceMs,
     };
   }
 
   exportMidiBlob(): Blob {
+    const t = this.getTelemetry();
     const title = this.book ? `Silent Chapters - ${this.book.title}` : 'Silent Chapters';
-    return exportEventsToMidiBlob(this.midiBuffer, this.liveSettings.tempo, title);
+    return exportEventsToMidiBlob(this.midiBuffer, t.currentBpm || this.liveSettings.tempo, title, {
+      engineMode: t.engineMode,
+      engineName: t.activeEngineLabel,
+      modelId: t.engineMode === 'classic' ? 'classic-procedural' : this.magentaClient.getStatus().modelId,
+      modelVersion: t.engineMode === 'classic' ? 'classic-v2' : t.neuralModelVersion,
+      source: t.neuralSource,
+      style: this.targetSettings.style,
+      listeningMode: this.targetSettings.listeningMode,
+      seed: this.targetSettings.seed || 'random',
+      bookTitle: this.book?.title || 'Untitled',
+      bookAuthor: this.book?.author || 'Unknown',
+      chapterTitle: t.currentChapterTitle,
+      progressPercent: Math.round(t.progress * 100),
+      keyName: t.currentKeyName,
+      temperature: this.targetSettings.neuralTemperature,
+      harmonicRichness: this.targetSettings.harmonicComplexity,
+      polyphonicComplexity: this.targetSettings.polyphonicRichness,
+      literaryInfluence: this.targetSettings.literaryInfluence,
+      tension: t.currentTension,
+      valence: t.currentValence,
+    });
   }
 
   dispose(): void {
     this.pause();
+    if (this.unsubscribeNeuralStatus) {
+      this.unsubscribeNeuralStatus();
+      this.unsubscribeNeuralStatus = null;
+    }
+    this.magentaClient.dispose();
     if (this.boundRecoveryHandler && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.boundRecoveryHandler);
       window.removeEventListener('pageshow', this.boundRecoveryHandler);
@@ -439,7 +605,11 @@ export class SilentChaptersEngine {
   }
 
   private sampleInterpolatedWindow(progress: number): AnalysisWindow {
-    if (this.condition === 'A' || !this.activeBook || this.activeBook.windows.length === 0) {
+    if (
+      (this.comparisonMode && this.condition === 'B') ||
+      !this.activeBook ||
+      this.activeBook.windows.length === 0
+    ) {
       return NEUTRAL_WINDOW;
     }
 
@@ -510,6 +680,9 @@ export class SilentChaptersEngine {
     s.rhythmicDensity = lerp(s.rhythmicDensity, tg.rhythmicDensity, alpha);
     s.polyphonicRichness = lerp(s.polyphonicRichness, tg.polyphonicRichness, alpha);
     s.musicalNovelty = lerp(s.musicalNovelty, tg.musicalNovelty, alpha);
+    s.thematicDevelopment = lerp(s.thematicDevelopment, tg.thematicDevelopment, alpha);
+    s.rhythmicIndependence = lerp(s.rhythmicIndependence, tg.rhythmicIndependence, alpha);
+    s.structuralPredictability = lerp(s.structuralPredictability, tg.structuralPredictability, alpha);
     s.tempo = lerp(s.tempo, tg.tempo, alpha);
     s.silenceAmount = lerp(s.silenceAmount, tg.silenceAmount, alpha);
     s.progressionRate = lerp(s.progressionRate, tg.progressionRate, alpha);
@@ -530,18 +703,124 @@ export class SilentChaptersEngine {
     }
 
     const audioNow = this.synth.currentTime;
-    const lookahead = 0.36;
+    const lookahead = 0.38;
     if (this.nextMeasureTime < audioNow - 0.5) {
       this.nextMeasureTime = audioNow + 0.08;
     }
 
     while (this.nextMeasureTime < audioNow + lookahead) {
-      this.scheduleNextMeasure(this.nextMeasureTime);
+      if (this.isUsingNeural()) {
+        this.scheduleNeuralChunk(this.nextMeasureTime);
+      } else if (this.isUsingDevelopmental()) {
+        this.scheduleDevelopmentalChunk(this.nextMeasureTime);
+      } else {
+        this.scheduleNextMeasure(this.nextMeasureTime);
+      }
     }
 
     if (nowWall - this.lastTelemetryWallMs > 280) {
       this.emitTelemetry(false);
     }
+  }
+
+  private scheduleNeuralChunk(chunkStart: number): void {
+    const win = this.sampleInterpolatedWindow(this.progress);
+    const modePreset = getListeningModePreset(this.liveSettings.listeningMode);
+    const noLit = this.comparisonMode && this.condition === 'B';
+    const effLit = noLit ? 0 : this.liveSettings.literaryInfluence;
+
+    const chapterChanged =
+      !noLit && this.lastChapterIdx !== -1 && win.chapterIndex !== this.lastChapterIdx;
+    this.lastChapterIdx = win.chapterIndex;
+
+    this.neuralEngine.setExperimentalBoost(this.getEffectiveEngineMode() === 'experimental');
+    const result = this.neuralEngine.renderNextChunk(chunkStart, {
+      win,
+      settings: this.liveSettings,
+      literaryInfluence: effLit,
+      maxVelocity: modePreset.maxVelocity,
+      maxTensionDissonance: modePreset.maxTensionDissonance,
+      maxBpmDelta: modePreset.maxBpmDelta,
+      cadenceAvoidance: modePreset.cadenceAvoidance,
+      chapterChanged,
+    });
+
+    for (const p of result.pedalChanges) {
+      this.synth.changePedal(Math.max(this.synth.currentTime, p.atTime), p.down);
+    }
+
+    for (const ev of result.events) {
+      this.synth.scheduleNote(ev);
+      this.midiBuffer.push({
+        timeSec: ev.startTime,
+        midi: ev.midi,
+        durationSec: ev.duration,
+        velocity: ev.velocity,
+      });
+      if (this.midiBuffer.length > this.maxMidiEvents) {
+        this.midiBuffer.shift();
+      }
+    }
+
+    this.lastNeuralSource = result.source;
+    this.lastDevTelemetry = {
+      keyName: result.keyName,
+      chordSymbol: result.chordSymbol,
+      bpm: result.bpm,
+      activeTexture: 'independent-melodies',
+      activeTextureLabel: result.activeTextureLabel,
+      activeMotifLabel: result.activeMotifLabel,
+      motifBankSize: result.motifBankSize,
+      repetitionIndex: result.repetitionIndex,
+      isBreathing: result.isBreathing,
+      lastNotes: result.lastNotes,
+    };
+    this.measureCount++;
+    this.nextMeasureTime = chunkStart + Math.max(1.1, result.chunkDurationSec);
+  }
+
+  private scheduleDevelopmentalChunk(chunkStart: number): void {
+    const win = this.sampleInterpolatedWindow(this.progress);
+    const modePreset = getListeningModePreset(this.liveSettings.listeningMode);
+    const noLit = this.comparisonMode && this.condition === 'B';
+    const effLit = noLit ? 0 : this.liveSettings.literaryInfluence;
+
+    const chapterChanged =
+      !noLit && this.lastChapterIdx !== -1 && win.chapterIndex !== this.lastChapterIdx;
+    this.lastChapterIdx = win.chapterIndex;
+
+    const result = this.devEngine.renderNextChunk(chunkStart, {
+      win,
+      settings: this.liveSettings,
+      literaryInfluence: effLit,
+      maxVelocity: modePreset.maxVelocity,
+      maxTensionDissonance: modePreset.maxTensionDissonance,
+      maxBpmDelta: modePreset.maxBpmDelta,
+      cadenceAvoidance: modePreset.cadenceAvoidance,
+      chapterChanged,
+    });
+
+    for (const p of result.pedalChanges) {
+      this.synth.changePedal(Math.max(this.synth.currentTime, p.atTime), p.down);
+    }
+
+    for (const ev of result.events) {
+      this.synth.scheduleNote(ev);
+      this.midiBuffer.push({
+        timeSec: ev.startTime,
+        midi: ev.midi,
+        durationSec: ev.duration,
+        velocity: ev.velocity,
+      });
+      if (this.midiBuffer.length > this.maxMidiEvents) {
+        this.midiBuffer.shift();
+      }
+    }
+
+    this.lastNeuralSource = 'classic-procedural';
+    this.lastDevTelemetry = result.telemetry;
+    this.measureCount++;
+    this.nextMeasureTime = chunkStart + Math.max(0.9, result.chunkDurationSec);
   }
 
   private resolveMelodicMidi(
@@ -595,10 +874,10 @@ export class SilentChaptersEngine {
   private scheduleNextMeasure(measureStart: number): void {
     const win = this.sampleInterpolatedWindow(this.progress);
     const modePreset = getListeningModePreset(this.liveSettings.listeningMode);
-    const style = this.liveSettings.style;
+    const style = this.getEffectiveStyle() === 'developmental' ? 'minimalist' : this.getEffectiveStyle();
     const styleMeta = getStyleMeta(style);
     const s = this.liveSettings;
-    const infl = this.condition === 'A' ? 0 : s.literaryInfluence;
+    const infl = s.literaryInfluence;
 
     const bpm = this.getEffectiveBpm(win);
     const beatSec = 60 / bpm;

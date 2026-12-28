@@ -32,38 +32,38 @@ interface ComparisonViewProps {
 const CONDITIONS: Array<{ id: ExperimentCondition; label: string; description: string }> = [
   {
     id: 'A',
-    label: 'Condition A — Ambient baseline',
-    description: 'Conventional procedural ambient piano without any literary input.',
+    label: 'A — Classic procedural',
+    description: 'Zero-download Classic engine using Developmental or Cinematic Minimalism without neural generation.',
   },
   {
     id: 'B',
-    label: 'Condition B — Shuffled passages',
-    description: 'Same novel text with analysis windows randomly permuted (no narrative arc).',
+    label: 'B — Neural (no novel)',
+    description: 'Neural Enhanced with Google Magenta ImprovRNN and stateful harmony, without literary conditioning.',
   },
   {
     id: 'C',
-    label: 'Condition C — Sequential novel',
-    description: 'Original chapter-ordered multiscale narrative structure of the work.',
+    label: 'C — Neural (novel-guided)',
+    description: 'Neural Enhanced guided continuously by the novel’s chapters, themes, tension, and prose.',
+  },
+  {
+    id: 'D',
+    label: 'D — Experimental neural',
+    description: 'Expanded ImprovRNN candidate search with higher polyphonic exploration (SkyTNT 143 MB opt-in only).',
   },
 ];
 
 const RATING_DIMENSIONS = [
-  { key: 'intrusiveness', label: 'Intrusiveness', low: 'Unobtrusive', high: 'Distracting' },
+  { key: 'musicalBeauty', label: 'Musical beauty', low: 'Plain', high: 'Beautiful' },
+  { key: 'harmonicSophistication', label: 'Harmonic sophistication', low: 'Simple', high: 'Sophisticated' },
+  { key: 'melodicCoherence', label: 'Melodic coherence', low: 'Fragmented', high: 'Cohesive' },
   { key: 'repetitiveness', label: 'Repetitiveness', low: 'Evolving', high: 'Repetitive' },
-  { key: 'coherence', label: 'Musical coherence', low: 'Fragmented', high: 'Cohesive' },
-  { key: 'emotionalRichness', label: 'Emotional richness', low: 'Flat', high: 'Rich' },
-  { key: 'pleasantness', label: 'Pleasantness', low: 'Unpleasant', high: 'Pleasant' },
+  { key: 'emotionalDepth', label: 'Emotional depth', low: 'Flat', high: 'Deep' },
+  { key: 'narrativeAppropriateness', label: 'Narrative appropriateness', low: 'Detached', high: 'Fitting' },
   {
-    key: 'concentrationSuitability',
-    label: 'Suitability for concentration',
-    low: 'Poor',
+    key: 'backgroundSuitability',
+    label: 'Suitability for background listening',
+    low: 'Fatiguing',
     high: 'Ideal',
-  },
-  {
-    key: 'continueDesire',
-    label: 'Desire to continue listening',
-    low: 'Stop soon',
-    high: 'Keep listening',
   },
 ] as const;
 
@@ -84,13 +84,13 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
   const [blindMode, setBlindMode] = useState(false);
   const [ratings, setRatings] = useState<ExperimentRating[]>(() => loadExperimentRatings());
   const [draft, setDraft] = useState<Record<RatingKey, number>>({
-    intrusiveness: 3,
+    musicalBeauty: 5,
+    harmonicSophistication: 5,
+    melodicCoherence: 5,
     repetitiveness: 3,
-    coherence: 5,
-    emotionalRichness: 5,
-    pleasantness: 5,
-    concentrationSuitability: 5,
-    continueDesire: 5,
+    emotionalDepth: 5,
+    narrativeAppropriateness: 5,
+    backgroundSuitability: 5,
   });
   const [notes, setNotes] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -108,6 +108,8 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
       bookTitle: currentBook.title,
       style: settings.style,
       listeningMode: settings.listeningMode,
+      engineMode: telemetry.engineMode,
+      modelVersion: telemetry.neuralModelVersion,
       condition: activeCondition,
       conditionLabel: condMeta.label,
       seed: settings.seed || 'random',
@@ -138,13 +140,15 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
   };
 
   const averages = useMemo(() => {
-    return (['A', 'B', 'C'] as ExperimentCondition[]).map((cond) => {
+    return (['A', 'B', 'C', 'D'] as ExperimentCondition[]).map((cond) => {
       const subset = ratings.filter((r) => r.condition === cond);
       if (subset.length === 0) return { cond, count: 0, values: null };
       const vals = {} as Record<RatingKey, number>;
       for (const dim of RATING_DIMENSIONS) {
-        vals[dim.key] =
-          subset.reduce((acc, r) => acc + r.ratings[dim.key], 0) / subset.length;
+        const valid = subset
+          .map((r) => r.ratings[dim.key])
+          .filter((v): v is number => typeof v === 'number');
+        vals[dim.key] = valid.length > 0 ? valid.reduce((a, b) => a + b, 0) / valid.length : 0;
       }
       return { cond, count: subset.length, values: vals };
     });
@@ -154,15 +158,15 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     <div className="mx-auto max-w-5xl px-6 py-12">
       <div className="border-b border-[#DDD5C7] pb-8">
         <p className="text-xs tracking-[0.08em] text-[#5F574F]">
-          Experimental protocol · Controlled playback
+          Experimental protocol · Controlled engine comparison
         </p>
         <h1 className="mt-2 max-w-2xl font-serif text-4xl leading-[1.08] font-medium text-[#211D1A] sm:text-5xl">
-          Narrative structure comparison
+          Composition engine comparison
         </h1>
         <p className="mt-3 max-w-2xl text-base leading-relaxed text-[#5F574F]">
-          Listen to three conditions under identical piano voicing, musical style, intensity,
-          and optional seed to evaluate whether sequential literary structure improves
-          background composition.
+          Compare Classic procedural (A), Neural Enhanced without literature (B), Neural
+          Enhanced novel-guided (C), and Experimental neural search (D) using identical piano
+          samples, volume, style, listening settings, and seed.
         </p>
       </div>
 
@@ -227,7 +231,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
 
       {/* Condition switcher + transport */}
       <div className="flex flex-col gap-5 border-b border-[#DDD5C7] py-8 md:flex-row md:items-start md:justify-between">
-        <div className="grid flex-1 gap-3 sm:grid-cols-3">
+        <div className="grid flex-1 gap-3 sm:grid-cols-2">
           {CONDITIONS.map((c) => {
             const active = activeCondition === c.id;
             return (
@@ -242,7 +246,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
                 }`}
               >
                 <span className="font-serif text-xl font-medium text-[#211D1A]">
-                  Condition {c.id}
+                  {blindMode ? `Condition ${c.id}` : c.label}
                 </span>
                 <p className="mt-1.5 text-xs leading-relaxed text-[#5F574F]">
                   {blindMode ? 'Blinded playback stream for unbiased evaluation.' : c.description}

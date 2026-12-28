@@ -151,6 +151,115 @@ export const AboutView: React.FC<AboutViewProps> = ({ books }) => {
           </p>
         </div>
       </section>
+      {/* Neural engines & open-source licensing */}
+      <section className="border-t border-[#DDD5C7] py-10">
+        <h2 className="font-serif text-2xl font-medium text-[#211D1A]">
+          Neural engines &amp; open-source licensing
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#5F574F]">
+          Silent Chapters remains 100% open-source with zero paid APIs or server-side
+          inference. Neural generation runs locally inside a background Web Worker and feeds
+          note events directly into the sampled Salamander Grand Piano.
+        </p>
+
+        <div className="mt-6 overflow-x-auto">
+          <table className="w-full min-w-[680px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-[#DDD5C7] text-[#5F574F]">
+                <th className="py-2.5 pr-4 font-medium">Model / component</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5 font-medium">License</th>
+                <th className="px-3 py-2.5 font-medium">Size &amp; notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr className="border-b border-[#EAE3D7] align-top">
+                <td className="py-3 pr-4">
+                  <div className="font-medium text-[#211D1A]">
+                    Google Magenta ImprovRNN (<code>chord_pitches_improv</code>)
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#7E756B]">
+                    Pure-TS 3-layer LSTM worker matching Magenta.js 1.23.1
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-[#1E332B]">Implemented</td>
+                <td className="px-3 py-3 text-[#5F574F]">Apache-2.0</td>
+                <td className="px-3 py-3 text-[#5F574F]">
+                  5.35 MB cached locally. Chord-conditioned 36-pitch melody; paired with Silent
+                  Chapters polyphonic harmony and motif memory.
+                </td>
+              </tr>
+              <tr className="border-b border-[#EAE3D7] align-top">
+                <td className="py-3 pr-4">
+                  <div className="font-medium text-[#211D1A]">Classic Procedural Engine</div>
+                  <div className="mt-0.5 text-[11px] text-[#7E756B]">
+                    Developmental Minimalism, Cinematic Minimalism, 6 classical styles
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-[#1E332B]">Implemented</td>
+                <td className="px-3 py-3 text-[#5F574F]">Project source</td>
+                <td className="px-3 py-3 text-[#5F574F]">
+                  0 MB download. Used directly in Classic mode and as automatic seamless
+                  fallback when offline or loading.
+                </td>
+              </tr>
+              <tr className="border-b border-[#EAE3D7] align-top">
+                <td className="py-3 pr-4">
+                  <div className="font-medium text-[#211D1A]">
+                    SkyTNT MIDI Model (<code>Daanta/skytnt-midi-model-q4-onnx</code>)
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#7E756B]">
+                    Trained on Los-Angeles-MIDI-Dataset
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-[#7A351E]">Experimental / opt-in</td>
+                <td className="px-3 py-3 text-[#5F574F]">Apache-2.0</td>
+                <td className="px-3 py-3 text-[#5F574F]">
+                  ~142.9 MB ONNX. Not auto-downloaded on mobile; documented for desktop WebGPU
+                  exploration only.
+                </td>
+              </tr>
+              <tr className="border-b border-[#EAE3D7] align-top">
+                <td className="py-3 pr-4">
+                  <div className="font-medium text-[#211D1A]">
+                    Magenta Performance RNN / MusicVAE (<code>mel_chords</code>)
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-[#7E756B]">Documented / planned</td>
+                <td className="px-3 py-3 text-[#5F574F]">Apache-2.0</td>
+                <td className="px-3 py-3 text-[#5F574F]">
+                  Performance RNN JS checkpoints are absent from the official Magenta.js
+                  catalog (404). MusicVAE <code>mel_chords</code> (17.6 MB) is live and
+                  reserved for optional latent interpolation.
+                </td>
+              </tr>
+              <tr className="border-b border-[#EAE3D7] align-top">
+                <td className="py-3 pr-4">
+                  <div className="font-medium text-[#211D1A]">
+                    Salamander Grand Piano V3 (Yamaha C5)
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#7E756B]">
+                    Recorded by Alexander Holm
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-[#1E332B]">Implemented</td>
+                <td className="px-3 py-3 text-[#5F574F]">CC BY 3.0</td>
+                <td className="px-3 py-3 text-[#5F574F]">
+                  0.7–3.6 MB self-hosted 64 kbps MP3 tiers. Attribution required for
+                  redistribution.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-4 max-w-2xl text-xs leading-relaxed text-[#7E756B]">
+          Training-data note: Magenta checkpoints were trained on public research MIDI corpora
+          (such as Lakh MIDI Dataset subsets); SkyTNT Q4 ONNX was trained on the
+          Los-Angeles-MIDI-Dataset. Both software and released weights carry Apache-2.0
+          licenses allowing redistribution and commercial/noncommercial use with attribution,
+          though generated output remains subject to standard originality review.
+        </p>
+      </section>
     </div>
   );
 };
