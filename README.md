@@ -136,5 +136,17 @@ node scripts/fetch_salamander.mjs
 
 - **Git branching note**: This AI Studio build workspace is not a Git repository, so changes could not be committed directly to a `realistic-piano-audio` branch here. Sync or apply these files onto a new `realistic-piano-audio` branch inside your GitHub repository (`letuhuy/Novel-background-music`) before merging to `main`.
 - **Android Chrome / iOS Safari screen lock**: Web Audio lookahead timers (`setInterval`) may be throttled or the `AudioContext` placed into a `suspended` / `interrupted` state when locking the screen. Silent Chapters listens to `visibilitychange` and `pageshow` to resume smoothly when returning to foreground. For multi-hour phone listening, keep the screen dimmed in foreground or install as a standalone home-screen PWA.
-- **MIDI export window**: To keep memory flat across 8+ hour sessions, the MIDI exporter maintains a rolling ring buffer of the most recent 720 generated note events (MIDI remains the internal pitch/duration/velocity representation and optional `.mid` export format).
+- **MIDI export window**: To keep memory flat across 8+ hour sessions, the MIDI exporter maintains a rolling ring buffer of the most recent 960 generated note events (MIDI remains the internal pitch/duration/velocity representation and optional `.mid` export format).
 - **Text analysis scope**: The browser-based analyzer uses deterministic 19th-century English lexicons and syntactic heuristics rather than an LLM; non-English texts or experimental punctuation may yield flatter valence curves.
+
+## EMAE research export (research-v1)
+
+The player retains **Save MIDI** for short recent captures. **Research ZIP** exports symbolic notes scheduled during the currently loaded book/session (up to the current audio clock, excluding future lookahead attacks). Reloading a page/book or changing condition starts a new capture; this is not a persistent recording. The capture has a 300,000-note safety limit; a full export reports an error if exceeded rather than silently truncating. Save before changing book or reloading.
+
+The **Research** tab generates 2–30 minute deterministic sessions without audio or sample downloads, using the same composition measure scheduler, with a simulated clock and the full novel mapped over requested time. Select books, conditions A/B/C and replicated seeds. Maximum 100 sessions per archive and cancel between sessions. Export includes a compatible `generated/` folder, metadata/sidecars, `manifest.csv` and batch metadata. Add an authorized `human/` reference folder and run EMAE v0.1. Group repeated conditions for the same book/seed by work_id.
+
+Optional CLI from repository root: `bun run scripts/research_batch.ts 5 3 C emae-v1` (minutes, replicas, comma-separated conditions, seed prefix). Uses default engine settings and all bundled books; output is `research-output/Silent_Chapters_EMAE_batch.zip`.
+
+Research MIDI uses Standard MIDI format 1 with separate role tracks/channels, CC64 pedal events, millisecond timing (fixed 60 BPM clock), and actual per-measure tempo/chapter/progress metadata. Overlapping identical pitches within one role/channel are shortened at retrigger because standard MIDI cannot distinguish concurrent same-pitch releases. Role tags represent compositional intent, not independent pianist voices. Capture records scheduled symbolic events, not guaranteed audible output or actual sustain tails. Offline timing advances at measure boundaries and compresses the full literary trajectory; it is not guaranteed byte-identical to wall-clock browser playback. No new music templates or piano algorithms were added.
+
+Regression test: `bun run scripts/test_research.ts`.

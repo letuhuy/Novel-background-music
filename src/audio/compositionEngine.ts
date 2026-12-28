@@ -8,7 +8,7 @@ import type {
   LiveMusicalTelemetry,
   PianoQualityId,
 } from '../types/domain.ts';
-import { exportEventsToMidiBlob, type RecordedMidiEvent } from './midiExport.ts';
+import { exportEventsToMidiBlob, exportResearchMidi, type RecordedMidiEvent, type ResearchCapture } from './midiExport.ts';
 import {
   buildOpenArpeggioVoicing,
   buildScaleDegreePcs,
@@ -150,6 +150,12 @@ export class SilentChaptersEngine {
   // Recorded MIDI ring buffer (bounded to prevent memory leaks over 8+ hours)
   private midiBuffer: RecordedMidiEvent[] = [];
   private readonly maxMidiEvents = 960;
+  private research: ResearchCapture = { notes: [], pedals: [], measures: [] };
+  private researchOverflow = false;
+  private readonly researchLimit = 300000;
+  private researchStartProgress = 0;
+  private researchSettingsHistory: Array<{ timeSec: number; settings: EngineSettings }> = [];
+  private researchSeed = '';
 
   // Listeners
   private onTelemetry: ((t: LiveMusicalTelemetry) => void) | null = null;
@@ -157,7 +163,10 @@ export class SilentChaptersEngine {
   private lastTelemetryWallMs = 0;
   private boundRecoveryHandler: (() => void) | null = null;
 
-  constructor(initialSettings: EngineSettings) {
+  private readonly headless: boolean;
+
+  constructor(initialSettings: EngineSettings, headless = false) {
+    this.headless = headless;
     this.targetSettings = { ...initialSettings };
     this.liveSettings = { ...initialSettings };
     this.synth = new AcousticPianoSynth(initialSettings.pianoQuality);
@@ -165,7 +174,7 @@ export class SilentChaptersEngine {
       this.emitTelemetry(true);
     });
 
-    if (typeof document !== 'undefined') {
+    if (!this.headless && typeof document !== 'undefined') {
       this.boundRecoveryHandler = () => {
         if (document.visibilityState === 'visible' && this.isPlaying) {
           this.synth.resumeFromInterruption();
@@ -221,6 +230,7 @@ export class SilentChaptersEngine {
       ? `${book.id}:${effectiveSeed.trim()}:${this.condition}`
       : `${book.id}:${Date.now()}:${Math.random()}`;
     this.rng = new SeededRandom(seedToken);
+    this.researchSeed = seedToken;
 
     this.activeBook =
       this.condition === 'B'
@@ -251,6 +261,10 @@ export class SilentChaptersEngine {
     this.lastTonicShiftMeasure = 0;
     this.recentChordKeys = [];
     this.midiBuffer = [];
+    this.research = { notes: [], pedals: [], measures: [] };
+    this.researchOverflow = false;
+    this.researchStartProgress = this.progress;
+    this.researchSettingsHistory = [{ timeSec: this.headless ? 0 : this.synth.currentTime, settings: { ...this.targetSettings } }];
 
     const initialWin = this.sampleInterpolatedWindow(this.progress);
     this.currentProgression = selectProgression(
@@ -297,6 +311,7 @@ export class SilentChaptersEngine {
   updateSettings(partial: Partial<EngineSettings>): void {
     const prevStyle = this.targetSettings.style;
     this.targetSettings = { ...this.targetSettings, ...partial };
+    if (this.book && this.researchSettingsHistory.length < 10000) this.researchSettingsHistory.push({ timeSec: this.synth.currentTime, settings: { ...this.targetSettings } });
 
     if (partial.volume !== undefined) {
       this.synth.setVolume(partial.volume);
@@ -343,7 +358,7 @@ export class SilentChaptersEngine {
   }
 
   start(): void {
-    if (!this.book) return;
+    if (!this.book || this.headless) return;
     const ctx = this.synth.ensureContext();
     if (this.isPlaying) return;
 
@@ -373,7 +388,7 @@ export class SilentChaptersEngine {
       window.clearInterval(this.schedulerId);
       this.schedulerId = null;
     }
-    this.synth.suspend();
+    if (!this.headless) this.synth.suspend();
     this.emitTelemetry(true);
   }
 
@@ -420,6 +435,56 @@ export class SilentChaptersEngine {
   exportMidiBlob(): Blob {
     const title = this.book ? `Silent Chapters - ${this.book.title}` : 'Silent Chapters';
     return exportEventsToMidiBlob(this.midiBuffer, this.liveSettings.tempo, title);
+  }
+
+  // All captured events come from the real measure scheduler. Audio rendering is not required.
+  getResearchCapture(): ResearchCapture {
+    if (this.researchOverflow) throw new Error('Research capture exceeded the 300,000-note safety limit. Start a new session before exporting.');
+    if (!this.research.notes.length) throw new Error('Play or generate a session before exporting.');
+    return this.research;
+  }
+
+  exportResearchSession() {
+    const capture = this.getResearchCapture();
+    const origin = capture.measures[0]?.timeSec ?? 0;
+    const elapsed = this.headless ? this.nextMeasureTime : this.synth.currentTime;
+    // Live exports contain only attacks reached by the audio clock, not future lookahead bars.
+    const end = this.headless ? this.sessionTargetSeconds : Math.max(origin, elapsed);
+    const settingsHistory = this.researchSettingsHistory.map(x => ({ timeSec: Math.max(0, x.timeSec - origin), settings: x.settings }));
+    const normalized = {
+      notes: capture.notes.filter(n => n.timeSec < end).map(n => ({ ...n, timeSec: Math.max(0, n.timeSec-origin), durationSec: Math.min(n.durationSec, end-n.timeSec) })),
+      pedals: capture.pedals.filter(p => p.timeSec < end).map(p => ({ ...p, timeSec: Math.max(0,p.timeSec-origin) })),
+      measures: capture.measures.filter(m => m.timeSec < end).map(m => ({ ...m, timeSec: m.timeSec-origin })),
+    };
+    const title = this.book?.title || 'Silent Chapters';
+    return {
+      midi: exportResearchMidi(normalized, title, end-origin),
+      metadata: {
+        schema: 'emae-research-v1', engine: 'silent-chapters', bookId: this.book?.id,
+        title, condition: this.condition, seedToken: this.researchSeed,
+        mode: this.headless ? 'offline-batch' : 'live-scheduled',
+        startProgress: this.researchStartProgress, durationSeconds: end-origin,
+        noteCount: normalized.notes.length, settingsHistory, measures: normalized.measures,
+        limitations: ['Scheduled symbolic notes, not measured pianist audio.', 'MIDI uses fixed 60 BPM and millisecond ticks; per-measure BPM is retained in metadata.', 'Same-role same-pitch overlaps are shortened on MIDI retrigger.'],
+      },
+    };
+  }
+
+  static generateResearchSession(book: AnalyzedBook, settings: EngineSettings, condition: ExperimentCondition, seed: string, durationSeconds: number) {
+    if (!Number.isFinite(durationSeconds) || durationSeconds < 30 || durationSeconds > 1800 || !seed.trim()) throw new Error('Batch duration must be 30–1800 seconds and seed must be nonempty.');
+    const engine = new SilentChaptersEngine({ ...settings, seed, progressionRate: 1 }, true);
+    engine.loadBook(book, { condition, seed, startProgress: 0 });
+    engine.sessionTargetSeconds = durationSeconds;
+    engine.nextMeasureTime = 0;
+    // Advance literary position once per measure using a simulated clock. Identical composition path.
+    while (engine.nextMeasureTime < durationSeconds) {
+      const t = engine.nextMeasureTime;
+      engine.elapsedSeconds = t;
+      engine.progress = Math.min(0.999, t / durationSeconds);
+      engine.scheduleNextMeasure(t);
+      if (!(engine.nextMeasureTime > t)) throw new Error('Non-advancing measure clock');
+    }
+    return engine.exportResearchSession();
   }
 
   dispose(): void {
@@ -604,6 +669,7 @@ export class SilentChaptersEngine {
     const beatSec = 60 / bpm;
     const beatsPerBar = 4;
     const barDur = beatSec * beatsPerBar;
+    if (!this.researchOverflow) this.research.measures.push({ timeSec: measureStart, bpm, chapterIndex: win.chapterIndex, progress: this.progress, measure: this.measureCount });
 
     const effValence = lerp(0.1, win.valence, infl);
     const effTension = clamp(
@@ -717,7 +783,9 @@ export class SilentChaptersEngine {
     // Clean half-pedal change strictly synchronized at chord boundary (safe with lookahead!)
     if (shouldChangeChord) {
       const wantPedal = style !== 'baroque' && (style !== 'classical' || effDensity < 0.72);
-      this.synth.changePedal(Math.max(this.synth.currentTime, measureStart - 0.015), wantPedal);
+      const pedalTime = Math.max(this.headless ? 0 : this.synth.currentTime, measureStart - 0.015);
+      if (!this.headless) this.synth.changePedal(pedalTime, wantPedal);
+      if (!this.researchOverflow) this.research.pedals.push({ timeSec: pedalTime, down: false }, ...(wantPedal ? [{timeSec: pedalTime, down: true}] : []));
     }
 
     // Compute voicings:
@@ -765,7 +833,7 @@ export class SilentChaptersEngine {
     ) => {
       const safeVel = clamp(vel, 0.06, modePreset.maxVelocity);
       const tStart = measureStart + Math.max(0, offsetSec);
-      this.synth.scheduleNote({
+      if (!this.headless) this.synth.scheduleNote({
         midi,
         startTime: tStart,
         duration: durSec,
@@ -773,6 +841,10 @@ export class SilentChaptersEngine {
         role,
       });
       barNotes.push(midi);
+      if (!this.researchOverflow) {
+        if (this.research.notes.length >= this.researchLimit) this.researchOverflow = true;
+        else this.research.notes.push({ timeSec: tStart, midi, durationSec: durSec, velocity: safeVel, role });
+      }
       this.midiBuffer.push({
         timeSec: tStart,
         midi,

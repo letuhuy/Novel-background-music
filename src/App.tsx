@@ -12,6 +12,8 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { SilentChaptersEngine } from './audio/compositionEngine.ts';
+import { ResearchView } from './components/ResearchView.tsx';
+import { makeZip, textBytes, downloadBlob } from './utils/researchZip.ts';
 import { AboutView } from './components/AboutView.tsx';
 import { BookCover } from './components/BookCover.tsx';
 import { ComparisonView } from './components/ComparisonView.tsx';
@@ -51,7 +53,7 @@ import {
   saveListeningSession,
 } from './utils/storage.ts';
 
-type AppView = 'library' | 'player' | 'compare' | 'about';
+type AppView = 'library' | 'player' | 'compare' | 'research' | 'about';
 
 const INITIAL_TELEMETRY: LiveMusicalTelemetry = {
   currentChapterIndex: 0,
@@ -473,6 +475,18 @@ export function App() {
     }
   };
 
+  const handleResearchExport = async () => {
+    try {
+      const result=engineRef.current?.exportResearchSession();
+      if(!result) return;
+      const path='generated/session.mid';
+      const manifest='relative_path,work_id,engine,composer,edition,rights,source\n'+
+        path+','+JSON.stringify((selectedBook?.id||'session')+':'+result.metadata.seedToken)+','+settings.style+'-'+condition+',Silent Chapters,research-v1,user-generated original procedural composition,Silent Chapters\n';
+      downloadBlob(makeZip([{name:path,data:new Uint8Array(await result.midi.arrayBuffer())},{name:'metadata/session.json',data:textBytes(JSON.stringify(result.metadata,null,2))},{name:'manifest.csv',data:textBytes(manifest)}]),'Silent_Chapters_full_session.zip');
+      setMidiNotice('Saved full current session capture since the book was loaded.');
+    } catch(err){setMidiNotice(err instanceof Error?err.message:String(err));}
+  };
+
   const handleImported = (book: AnalyzedBook) => {
     const nextList = saveImportedBook(book);
     setImportedBooks(nextList);
@@ -522,6 +536,7 @@ export function App() {
                 ['library', 'Library'],
                 ['player', 'Now Playing'],
                 ['compare', 'Compare'],
+                ['research', 'Research'],
                 ['about', 'About'],
               ] as Array<[AppView, string]>
             ).map(([id, label]) => (
@@ -561,6 +576,7 @@ export function App() {
               ['library', 'Library'],
               ['player', 'Player'],
               ['compare', 'Compare'],
+                ['research', 'Research'],
               ['about', 'About'],
             ] as Array<[AppView, string]>
           ).map(([id, label]) => (
@@ -885,6 +901,7 @@ export function App() {
                         <Download className="h-3.5 w-3.5" />
                         Save MIDI
                       </button>
+                      <button type="button" onClick={()=>void handleResearchExport()} className="inline-flex items-center gap-1 text-xs underline" title="Export the current session since book load, including roles and metadata">Research ZIP</button>
                     </div>
 
                     {midiNotice && (
@@ -1226,6 +1243,7 @@ export function App() {
         {/* ============================================================ */}
         {/* VIEW 4: ABOUT / COLOPHON                                     */}
         {/* ============================================================ */}
+        {view === 'research' && <ResearchView books={allBooks} settings={settings} loadBook={loadBookData} />}
         {view === 'about' && <AboutView books={allBooks} />}
       </main>
 

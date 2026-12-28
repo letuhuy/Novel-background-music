@@ -101,3 +101,68 @@ export function exportEventsToMidiBlob(events: RecordedMidiEvent[], bpm: number,
 
   return new Blob([new Uint8Array(bytes)], { type: 'audio/midi' });
 }
+
+export type VoiceRole = 'bass' | 'inner' | 'melody' | 'counter' | 'shimmer';
+export interface ResearchCapture {
+  notes: Array<RecordedMidiEvent & { role: VoiceRole }>;
+  pedals: Array<{timeSec: number; down: boolean}>;
+  measures: Array<{timeSec: number; bpm: number; chapterIndex: number; progress: number; measure: number}>;
+}
+
+// Format 1, one role per track/channel, one millisecond per tick.
+export function exportResearchMidi(capture: ResearchCapture, title: string, duration: number): Blob {
+  if (!capture.notes.length || !(duration > 0)) throw new Error('No research notes in the requested interval.');
+  const roles: VoiceRole[] = ['bass','inner','melody','counter','shimmer'];
+  const endTick = Math.max(1, Math.round(duration * 1000));
+  const tick = (t:number) => Math.max(0,Math.min(endTick,Math.round(t*1000)));
+  type Msg = { tick: number; priority: number; bytes: number[] };
+  const tracks: number[][] = [];
+  const trackName = (name:string) => {
+    const text = Array.from(new TextEncoder().encode(name));
+    return [0,255,3,...writeVarLen(text.length),...text];
+  };
+  const conductor = [...trackName(title.slice(0,80)),0,255,81,3,15,66,64]; // 1,000,000 us/beat
+  conductor.push(...writeVarLen(endTick),255,47,0);
+  tracks.push(conductor);
+  roles.forEach((role,ch) => {
+    const notes = capture.notes.filter(n => n.role === role && n.timeSec < duration)
+      .sort((a,b)=>a.timeSec-b.timeSec);
+    if (!notes.length) return;
+    const messages: Msg[] = [];
+    const byPitch = new Map<number, typeof notes>();
+    for (const n of notes) {
+      const pitch = Math.max(0,Math.min(127,Math.round(n.midi)));
+      const list = byPitch.get(pitch) || [];
+      list.push(n); byPitch.set(pitch,list);
+    }
+    for (const [pitch,list] of byPitch) {
+      for (let i=0;i<list.length;i++) {
+        const n=list[i]; const start=tick(n.timeSec);
+        if (start>=endTick) continue;
+        const next=i+1<list.length?tick(list[i+1].timeSec):endTick;
+        // MIDI cannot represent independent same-channel same-pitch overlapping releases.
+        if (next<=start) continue;
+        const stop=Math.min(next,endTick,Math.max(start+1,tick(n.timeSec+n.durationSec)));
+        const velocity=Math.max(1,Math.min(127,Math.round(n.velocity*127)));
+        messages.push({tick:start,priority:3,bytes:[0x90|ch,pitch,velocity]},
+          {tick:stop,priority:0,bytes:[0x80|ch,pitch,0]});
+      }
+    }
+    for (const p of capture.pedals) {
+      if (p.timeSec<duration) messages.push({tick:tick(p.timeSec),priority:p.down?2:1,bytes:[0xb0|ch,64,p.down?127:0]});
+    }
+    messages.push({tick:endTick,priority:1,bytes:[0xb0|ch,64,0]});
+    messages.sort((a,b)=>a.tick-b.tick||a.priority-b.priority);
+    const data=[...trackName(role),0,0xc0|ch,0]; let last=0;
+    for(const m of messages){data.push(...writeVarLen(m.tick-last),...m.bytes);last=m.tick;}
+    data.push(...writeVarLen(endTick-last),255,47,0);
+    tracks.push(data);
+  });
+  const header=[0x4d,0x54,0x68,0x64]; pushU32(header,6); pushU16(header,1);pushU16(header,tracks.length);pushU16(header,1000);
+  const parts: ArrayBuffer[]=[Uint8Array.from(header).buffer];
+  for(const data of tracks){
+    const h=[0x4d,0x54,0x72,0x6b];pushU32(h,data.length);
+    parts.push(Uint8Array.from(h).buffer,Uint8Array.from(data).buffer);
+  }
+  return new Blob(parts,{type:'audio/midi'});
+}
