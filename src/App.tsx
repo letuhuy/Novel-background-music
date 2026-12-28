@@ -35,6 +35,7 @@ import type {
   AnalyzedBook,
   BookCatalogItem,
   DurationModeId,
+  CompositionEngineId,
   EngineSettings,
   ExperimentCondition,
   ListeningModeId,
@@ -246,6 +247,7 @@ export function App() {
             elapsedSeconds: t.elapsedSeconds,
             chapterIndex: t.currentChapterIndex,
             settings: {
+              compositionEngine: settingsRef.current.compositionEngine ?? 'classic',
               style: settingsRef.current.style,
               listeningMode: settingsRef.current.listeningMode,
               durationMode: settingsRef.current.durationMode,
@@ -413,6 +415,7 @@ export function App() {
         elapsedSeconds: progress * telemetry.sessionTargetSeconds,
         chapterIndex: telemetry.currentChapterIndex,
         settings: {
+              compositionEngine: settingsRef.current.compositionEngine ?? 'classic',
           style: settings.style,
           listeningMode: settings.listeningMode,
           durationMode: settings.durationMode,
@@ -909,7 +912,19 @@ export function App() {
                     )}
 
                     {/* Core selectors: Style, Listening Mode, Session Duration */}
-                    <div className="mt-8 grid gap-5 border-t border-[#DDD5C7] pt-7 sm:grid-cols-3">
+                    <div className="mt-8 border-t border-[#DDD5C7] pt-7">
+                      <label className="block text-xs text-[#5F574F]">
+                        Composition engine
+                        <select value={settings.compositionEngine ?? 'classic'} disabled={isPlaying}
+                          onChange={(e) => updateSettings({ compositionEngine: e.target.value as CompositionEngineId })}
+                          className="mt-1.5 w-full rounded-[3px] border border-[#DDD5C7] bg-[#FBF9F5] px-3 py-2 text-sm text-[#211D1A] disabled:opacity-60">
+                          <option value="classic">Classic — existing musical engine</option>
+                          <option value="emae-v1">EMAE v1.0 — narrative-conditioned (experimental)</option>
+                        </select>
+                      </label>
+                      <p className="mt-2 text-xs text-[#7E756B]">{isPlaying ? 'Pause to change engines.' : 'EMAE uses empirically calibrated musical parameters and local narrative analysis; no AI API calls. Style changes piano acoustics; EMAE generates its own harmony. Some classic-engine controls have a different effect.'}</p>
+                    </div>
+                    <div className="mt-5 grid gap-5 sm:grid-cols-3">
                       <label className="block text-xs text-[#5F574F]">
                         Musical style
                         <select

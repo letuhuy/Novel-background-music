@@ -249,6 +249,7 @@ export const DURATION_OPTIONS: DurationOption[] = [
 ];
 
 export const DEFAULT_SETTINGS: EngineSettings = {
+  compositionEngine: 'classic',
   volume: 0.74,
   style: 'minimalist',
   listeningMode: 'deep-focus',

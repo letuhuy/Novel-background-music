@@ -128,7 +128,10 @@ export interface AnalyzedBook extends BookCatalogItem {
   windows: AnalysisWindow[];
 }
 
+export type CompositionEngineId = 'classic' | 'emae-v1';
+
 export interface EngineSettings {
+  compositionEngine?: CompositionEngineId; // absent in saved sessions means classic
   volume: number; // 0..1
   style: MusicalStyleId;
   listeningMode: ListeningModeId;

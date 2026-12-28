@@ -840,6 +840,17 @@ export class AcousticPianoSynth {
     }
   }
 
+  /** Cancel lookahead voices when changing experimental engine or seeking. */
+  cancelScheduledVoices(): void {
+    this.pedalDown = false;
+    for (const voice of this.activeVoices) {
+      if (voice.releaseTimer !== null) { clearTimeout(voice.releaseTimer); voice.releaseTimer = null; }
+      try { voice.envGain.disconnect(); } catch { /* already disconnected */ }
+      for (const source of voice.sources) { try { source.stop(); } catch { /* already ended */ } }
+    }
+    this.activeVoices = [];
+  }
+
   suspend(): void {
     this.stopSoundTest();
     if (this.ctx && this.ctx.state === 'running') {

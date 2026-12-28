@@ -1,3 +1,4 @@
+import { EmaeNarrativeEngine } from './emaeNarrative.ts';
 import { buildShuffledBook } from '../analysis/analyzer.ts';
 import { getListeningModePreset, getStyleMeta, getTargetDurationSeconds } from '../config/presets.ts';
 import type {
@@ -156,6 +157,7 @@ export class SilentChaptersEngine {
   private researchStartProgress = 0;
   private researchSettingsHistory: Array<{ timeSec: number; settings: EngineSettings }> = [];
   private researchSeed = '';
+  private emae: EmaeNarrativeEngine | null = null;
 
   // Listeners
   private onTelemetry: ((t: LiveMusicalTelemetry) => void) | null = null;
@@ -222,6 +224,7 @@ export class SilentChaptersEngine {
       seed?: string;
     },
   ): void {
+    if (this.book && this.targetSettings.compositionEngine === 'emae-v1') this.cancelEmaeLookahead();
     this.book = book;
     this.condition = options?.condition ?? this.condition;
     const effectiveSeed =
@@ -254,6 +257,7 @@ export class SilentChaptersEngine {
       this.baseMode = book.summary.suggestedMode;
     }
     this.currentMode = this.baseMode;
+    this.emae = null;
     this.currentDegree = 0;
     this.sectionIndex = 0;
     this.measureCount = 0;
@@ -310,6 +314,12 @@ export class SilentChaptersEngine {
 
   updateSettings(partial: Partial<EngineSettings>): void {
     const prevStyle = this.targetSettings.style;
+    if (partial.compositionEngine !== undefined && partial.compositionEngine !== this.targetSettings.compositionEngine) {
+      this.emae = null;
+      this.cancelEmaeLookahead();
+      this.nextMeasureTime = this.synth.currentTime + .16;
+      this.liveSettings.compositionEngine = partial.compositionEngine;
+    }
     this.targetSettings = { ...this.targetSettings, ...partial };
     if (this.book && this.researchSettingsHistory.length < 10000) this.researchSettingsHistory.push({ timeSec: this.synth.currentTime, settings: { ...this.targetSettings } });
 
@@ -347,6 +357,7 @@ export class SilentChaptersEngine {
 
   seekToProgress(p: number): void {
     this.progress = clamp(p, 0, 0.999);
+    if (this.targetSettings.compositionEngine === 'emae-v1') { this.emae = null; this.cancelEmaeLookahead(); this.nextMeasureTime = this.synth.currentTime + .16; }
     if (this.book) {
       this.sessionTargetSeconds = getTargetDurationSeconds(
         this.targetSettings.durationMode,
@@ -388,7 +399,10 @@ export class SilentChaptersEngine {
       window.clearInterval(this.schedulerId);
       this.schedulerId = null;
     }
-    if (!this.headless) this.synth.suspend();
+    if (!this.headless) {
+      if (this.targetSettings.compositionEngine === 'emae-v1') this.cancelEmaeLookahead();
+      this.synth.suspend();
+    }
     this.emitTelemetry(true);
   }
 
@@ -460,7 +474,7 @@ export class SilentChaptersEngine {
     return {
       midi: exportResearchMidi(normalized, title, end-origin),
       metadata: {
-        schema: 'emae-research-v1', engine: 'silent-chapters', bookId: this.book?.id,
+        schema: 'emae-research-v1', engine: this.targetSettings.compositionEngine === 'emae-v1' ? 'emae-v1-narrative' : 'silent-chapters', bookId: this.book?.id,
         title, condition: this.condition, seedToken: this.researchSeed,
         mode: this.headless ? 'offline-batch' : 'live-scheduled',
         startProgress: this.researchStartProgress, durationSeconds: end-origin,
@@ -657,8 +671,53 @@ export class SilentChaptersEngine {
     return midi;
   }
 
+  private cancelEmaeLookahead(): void {
+    if (this.headless) return;
+    const now=this.synth.currentTime;
+    this.synth.cancelScheduledVoices();
+    // Remove events cancelled before their attack; truncate active note lifetimes in research export.
+    this.research.notes=this.research.notes.filter(n=>n.timeSec<now).map(n=>({...n,durationSec:Math.min(n.durationSec,now-n.timeSec)}));
+    this.research.pedals=this.research.pedals.filter(p=>p.timeSec<now);
+    this.research.measures=this.research.measures.filter(m=>m.timeSec<now);
+    this.midiBuffer=this.midiBuffer.filter(n=>n.timeSec<now).map(n=>({...n,durationSec:Math.min(n.durationSec,now-n.timeSec)}));
+  }
+
+  private scheduleEmaeBlock(measureStart: number, win: AnalysisWindow): void {
+    const s = this.liveSettings;
+    const influence = this.condition === 'A' ? 0 : s.literaryInfluence;
+    if (!this.emae) this.emae = new EmaeNarrativeEngine(this.researchSeed+':v1:'+this.measureCount, this.tonicPc, isMinorMode(this.baseMode));
+    const block = this.emae.next(win,s,influence);
+    const bpm = this.getEffectiveBpm(win), beatSec = 60/bpm;
+    const maxVelocity = getListeningModePreset(s.listeningMode).maxVelocity;
+    if (!this.researchOverflow) {
+      this.research.measures.push({timeSec:measureStart,bpm,chapterIndex:win.chapterIndex,progress:this.progress,measure:this.measureCount,
+        emae:{target:block.target,actual:block.actual,offset:block.offset,targetError:block.targetError}});
+      this.research.measures.push({timeSec:measureStart+4*beatSec,bpm,chapterIndex:win.chapterIndex,progress:this.progress,measure:this.measureCount+1});
+    }
+    // No pedal accumulation in the experimental engine; reuse existing sampled-piano playback.
+    if (!this.headless) this.synth.changePedal(measureStart,false);
+    if (!this.researchOverflow) this.research.pedals.push({timeSec:measureStart,down:false});
+    for (const n of block.notes) {
+      const timeSec=measureStart+n.beat*beatSec, durationSec=n.duration*beatSec, velocity=clamp(n.velocity,.06,maxVelocity);
+      if (!this.headless) this.synth.scheduleNote({midi:n.midi,startTime:timeSec,duration:durationSec,velocity,role:n.role});
+      if (!this.researchOverflow) {
+        if (this.research.notes.length>=this.researchLimit) this.researchOverflow=true;
+        else this.research.notes.push({timeSec,midi:n.midi,durationSec,velocity,role:n.role});
+      }
+      this.midiBuffer.push({timeSec,midi:n.midi,durationSec,velocity});
+      if(this.midiBuffer.length>this.maxMidiEvents)this.midiBuffer.shift();
+    }
+    this.currentChordSymbol=block.chord;
+    this.activeNotes=Array.from(new Set(block.notes.map(n=>n.midi))).slice(-12);
+    this.isSilencePhrase=false;
+    this.noveltyRolling=lerp(this.noveltyRolling,clamp(win.thematicNovelty,0,1),.15);
+    this.measureCount+=2;
+    this.nextMeasureTime=measureStart+8*beatSec;
+  }
+
   private scheduleNextMeasure(measureStart: number): void {
     const win = this.sampleInterpolatedWindow(this.progress);
+    if (this.targetSettings.compositionEngine === 'emae-v1') { this.scheduleEmaeBlock(measureStart,win); return; }
     const modePreset = getListeningModePreset(this.liveSettings.listeningMode);
     const style = this.liveSettings.style;
     const styleMeta = getStyleMeta(style);

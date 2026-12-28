@@ -42,7 +42,7 @@ export function ResearchView({books,settings,loadBook}:Props) {
           const path='generated/'+stem+'.mid';
           entries.push({name:path,data:new Uint8Array(await result.midi.arrayBuffer())});
           entries.push({name:'metadata/'+stem+'.json',data:textBytes(JSON.stringify({...result.metadata,runSeed,workId},null,2))});
-          manifest.push([path,workId,settings.style+'-'+condition,'Silent Chapters','research-v1','user-generated original procedural composition','Silent Chapters']);
+          manifest.push([path,workId,(settings.compositionEngine??'classic')+'-'+settings.style+'-'+condition,'Silent Chapters','research-v1','user-generated original procedural composition','Silent Chapters']);
           details.push({ path,workId,runSeed,condition,noteCount:result.metadata.noteCount });
           done++;setCompleted(done);
         }
@@ -74,7 +74,7 @@ export function ResearchView({books,settings,loadBook}:Props) {
         <label className="text-sm">Seeds per book/condition<input type="number" min={1} max={20} className="mt-1 w-full border rounded p-2" value={replicates} onChange={e=>setReplicates(Math.max(1,Math.min(20,Math.floor(Number(e.target.value)||1))))}/></label>
         <label className="text-sm">Seed prefix<input className="mt-1 w-full border rounded p-2" value={seed} onChange={e=>setSeed(e.target.value)}/></label>
       </div>
-      <p className="text-sm">Current style: <strong>{settings.style}</strong> · {settings.listeningMode} · {settings.tempo} BPM. Change musical parameters in the player before starting.</p>
+      <p className="text-sm">Engine: <strong>{settings.compositionEngine??'classic'}</strong> · style: <strong>{settings.style}</strong> · {settings.listeningMode} · {settings.tempo} BPM. Change musical parameters in the player before starting.</p>
     </fieldset>
     <div className="mt-6 flex flex-wrap items-center gap-3">
       <button type="button" onClick={()=>void run()} disabled={busy||!total||total>100||!seed.trim()} className="rounded bg-[#1E332B] px-4 py-2 text-white disabled:opacity-40">Generate {total} sessions</button>

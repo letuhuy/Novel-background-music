@@ -1,7 +1,7 @@
 name: Research export validation
 on:
   push:
-    branches: [emae-research-export]
+    branches: [emae-research-export, emae-v1-narrative]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,4 +16,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: bun run scripts/test_research.ts
+      - run: bun run scripts/test_emae_v1.ts
+      - run: bun run lint
       - run: bun run build

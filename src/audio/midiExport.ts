@@ -106,7 +106,7 @@ export type VoiceRole = 'bass' | 'inner' | 'melody' | 'counter' | 'shimmer';
 export interface ResearchCapture {
   notes: Array<RecordedMidiEvent & { role: VoiceRole }>;
   pedals: Array<{timeSec: number; down: boolean}>;
-  measures: Array<{timeSec: number; bpm: number; chapterIndex: number; progress: number; measure: number}>;
+  measures: Array<{timeSec: number; bpm: number; chapterIndex: number; progress: number; measure: number; emae?: {target:number[]; actual:number[]; offset:number[]; targetError:number}}>;
 }
 
 // Format 1, one role per track/channel, one millisecond per tick.
