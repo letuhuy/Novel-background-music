@@ -559,7 +559,7 @@ export class SilentChaptersEngine {
 
   exportMidiBlob(): Blob {
     const t = this.getTelemetry();
-    const title = this.book ? `Silent Chapters - ${this.book.title}` : 'Silent Chapters';
+    const title = this.book ? `Novel Music - ${this.book.title}` : 'Novel Music';
     return exportEventsToMidiBlob(this.midiBuffer, t.currentBpm || this.liveSettings.tempo, title, {
       engineMode: t.engineMode,
       engineName: t.activeEngineLabel,

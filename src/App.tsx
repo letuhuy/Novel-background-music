@@ -16,9 +16,14 @@ import { AboutView } from './components/AboutView.tsx';
 import { BookCover } from './components/BookCover.tsx';
 import { ComparisonView } from './components/ComparisonView.tsx';
 import { ImportBookModal } from './components/ImportBookModal.tsx';
+import { LiteraryCinemaView } from './components/LiteraryCinemaView.tsx';
 import { NarrativeTimeline } from './components/NarrativeTimeline.tsx';
 import { OfflineNotice, PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { assessSkyTntFeasibility } from './audio/engines/skytntExperimental.ts';
+import {
+  getPaintingsForBook,
+  loadPaintingsCatalog,
+} from './visual/paintingEngine.ts';
 import {
   DEFAULT_SETTINGS,
   DURATION_OPTIONS,
@@ -42,7 +47,9 @@ import type {
   ListeningModeId,
   LiveMusicalTelemetry,
   MusicalStyleId,
+  PaintingsCatalog,
   PianoQualityId,
+  PlayerModeId,
 } from './types/domain.ts';
 import {
   formatTime,
@@ -138,7 +145,9 @@ const SliderRow: React.FC<SliderRowProps> = ({
 
 export function App() {
   const [view, setView] = useState<AppView>('library');
+  const [playerMode, setPlayerMode] = useState<PlayerModeId>('cinema');
   const [catalog, setCatalog] = useState<BookCatalogItem[]>([]);
+  const [paintingsCatalog, setPaintingsCatalog] = useState<PaintingsCatalog>({});
   const [importedBooks, setImportedBooks] = useState<AnalyzedBook[]>(() => loadImportedBooks());
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [catalogError, setCatalogError] = useState<string | null>(null);
@@ -237,6 +246,9 @@ export function App() {
 
         if (options?.targetView) {
           setView(options.targetView);
+          if (options.targetView === 'player') {
+            engineRef.current?.setComparisonMode(false);
+          }
         }
       } catch (err) {
         setCatalogError(err instanceof Error ? err.message : 'Unable to open selected book.');
@@ -343,6 +355,21 @@ export function App() {
       cancelled = true;
     };
   }, [loadBookData]);
+
+  // Load curated public-domain historical paintings catalog once
+  useEffect(() => {
+    let cancelled = false;
+    loadPaintingsCatalog()
+      .then((data) => {
+        if (!cancelled) setPaintingsCatalog(data);
+      })
+      .catch(() => {
+        // Fallback painterly gradients remain active if catalog fetch fails offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Keyboard Space shortcut for Play/Pause (ignored inside inputs)
   useEffect(() => {
@@ -494,7 +521,7 @@ export function App() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `silent-chapters-${selectedBook?.id || 'session'}.mid`;
+      a.download = `novel-music-${selectedBook?.id || 'session'}.mid`;
       a.click();
       URL.revokeObjectURL(url);
       setMidiNotice('Saved MIDI capture of recent phrases.');
@@ -537,24 +564,40 @@ export function App() {
   const currentEngineMeta = getEngineModeMeta(settings.engineMode);
   const skyTntInfo = useMemo(() => assessSkyTntFeasibility(), []);
 
+  const activeBookPaintings = useMemo(
+    () => getPaintingsForBook(paintingsCatalog, selectedBook),
+    [paintingsCatalog, selectedBook],
+  );
+
+  const handlePlayerModeChange = useCallback((nextMode: PlayerModeId) => {
+    setPlayerMode(nextMode);
+    setView('player');
+    engineRef.current?.setComparisonMode(false);
+  }, []);
+
+  const showFullScreenCinema =
+    view === 'player' &&
+    Boolean(selectedBook) &&
+    (playerMode === 'cinema' || playerMode === 'gallery');
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#F7F4EE] text-[#211D1A]">
+    <div className="flex min-h-screen flex-col bg-[#F6F2EA] text-[#1D1A17]">
       {/* Strictly 3-zone Top Bar Contract */}
-      <header className="sticky top-0 z-30 border-b border-[#DDD5C7] bg-[#F7F4EE]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-[#D8CFC0] bg-[#F6F2EA]/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-6">
           <button
             type="button"
             onClick={() => setView('library')}
-            className="font-serif text-[1.45rem] font-medium tracking-[-0.01em] text-[#211D1A] whitespace-nowrap shrink-0 cursor-pointer"
+            className="font-serif text-[1.5rem] font-medium tracking-[-0.01em] text-[#1D1A17] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Silent Chapters
+            Novel Music
           </button>
 
           <nav className="hidden items-center gap-7 md:flex" aria-label="Primary navigation">
             {(
               [
                 ['library', 'Library'],
-                ['player', 'Now Playing'],
+                ['player', playerMode === 'classic' ? 'Classic Player' : 'Literary Cinema'],
                 ['compare', 'Compare'],
                 ['about', 'About'],
               ] as Array<[AppView, string]>
@@ -565,8 +608,8 @@ export function App() {
                 onClick={() => handleNavigate(id)}
                 className={`border-b py-1 text-sm transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   view === id
-                    ? 'border-[#1E332B] font-medium text-[#211D1A]'
-                    : 'border-transparent text-[#5F574F] hover:text-[#211D1A]'
+                    ? 'border-[#B89A61] font-medium text-[#1D1A17]'
+                    : 'border-transparent text-[#5C544B] hover:text-[#1D1A17]'
                 }`}
               >
                 {label}
@@ -578,7 +621,7 @@ export function App() {
             <button
               type="button"
               onClick={() => setShowImportModal(true)}
-              className="rounded-[3px] bg-[#1E332B] px-4 py-2 text-xs font-medium text-[#F7F4EE] transition-colors hover:bg-[#152620] whitespace-nowrap shrink-0 cursor-pointer"
+              className="rounded-[3px] bg-[#181614] px-4 py-2 text-xs font-medium text-[#F6F2EA] transition-colors hover:bg-[#2E2A25] whitespace-nowrap shrink-0 cursor-pointer"
             >
               Import TXT
             </button>
@@ -587,13 +630,13 @@ export function App() {
 
         {/* Compact mobile nav bar */}
         <nav
-          className="flex items-center justify-around border-t border-[#EAE3D7] px-4 py-2 md:hidden"
+          className="flex items-center justify-around border-t border-[#E6DFD2] px-4 py-2 md:hidden"
           aria-label="Mobile navigation"
         >
           {(
             [
               ['library', 'Library'],
-              ['player', 'Player'],
+              ['player', 'Cinema'],
               ['compare', 'Compare'],
               ['about', 'About'],
             ] as Array<[AppView, string]>
@@ -603,7 +646,7 @@ export function App() {
               type="button"
               onClick={() => handleNavigate(id)}
               className={`px-2 py-1 text-xs whitespace-nowrap shrink-0 cursor-pointer ${
-                view === id ? 'font-medium text-[#1E332B] underline underline-offset-4' : 'text-[#5F574F]'
+                view === id ? 'font-medium text-[#1D1A17] underline decoration-[#B89A61] underline-offset-4' : 'text-[#5C544B]'
               }`}
             >
               {label}
@@ -620,23 +663,27 @@ export function App() {
           <div className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
             <div className="flex flex-col justify-between gap-8 border-b border-[#DDD5C7] pb-10 lg:flex-row lg:items-end">
               <div className="max-w-2xl">
-                <p className="text-xs tracking-[0.08em] text-[#5F574F]">
-                  Public-domain editions · Browser-based piano synthesis
+                <p className="text-xs tracking-[0.08em] text-[#786F64]">
+                  Classic literature · Curated historical paintings · Acoustic piano
                 </p>
-                <h1 className="mt-3 font-serif text-[clamp(2.4rem,4.4vw,3.6rem)] leading-[1.06] font-medium tracking-[-0.015em] text-[#211D1A] [text-wrap:balance]">
-                  Literature, composed in silence.
+                <h1 className="mt-3 font-serif text-[clamp(2.4rem,4.4vw,3.7rem)] leading-[1.06] font-medium tracking-[-0.015em] text-[#1D1A17] [text-wrap:balance]">
+                  Where literature, painting, and music become one.
                 </h1>
-                <p className="mt-4 max-w-xl text-base leading-relaxed text-[#5F574F]">
-                  Select a novel to generate continuously evolving, unobtrusive piano music
-                  shaped by its sentences, scenes, and narrative arcs.
+                <p className="mt-4 max-w-xl text-base leading-relaxed text-[#5C544B]">
+                  Step inside an intimate gallery salon where classic novels guide slowly
+                  evolving historical paintings, authentic prose excerpts, and continuous
+                  grand piano music.
                 </p>
               </div>
 
               {resumeBook && resumeSession && resumeSession.progress > 0.005 && (
                 <button
                   type="button"
-                  onClick={() => void openBook(resumeBook.id, { targetView: 'player', autoPlay: true })}
-                  className="group flex items-center gap-4 self-start rounded-[3px] border border-[#DDD5C7] bg-[#FBF9F5] p-3 pr-5 text-left transition-colors hover:border-[#1E332B]/50 lg:self-end cursor-pointer"
+                  onClick={() => {
+                    setPlayerMode('cinema');
+                    void openBook(resumeBook.id, { targetView: 'player', autoPlay: true });
+                  }}
+                  className="group flex items-center gap-4 self-start rounded-[3px] border border-[#D8CFC0] bg-[#FBF9F5] p-3 pr-5 text-left transition-colors hover:border-[#B89A61] lg:self-end cursor-pointer"
                 >
                   <div className="w-11 shrink-0">
                     <BookCover
@@ -687,8 +734,11 @@ export function App() {
                     <article key={book.id} className="group flex flex-col">
                       <button
                         type="button"
-                        onClick={() => void openBook(book.id, { targetView: 'player' })}
-                        className="w-full text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#1E332B] cursor-pointer"
+                        onClick={() => {
+                          setPlayerMode('cinema');
+                          void openBook(book.id, { targetView: 'player', autoPlay: true });
+                        }}
+                        className="w-full text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#B89A61] cursor-pointer"
                       >
                         <div className="transition-transform duration-300 ease-out group-hover:-translate-y-1">
                           <BookCover
@@ -797,17 +847,48 @@ export function App() {
 
                   {/* Right: Calm minimalist player controls */}
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
                       <button
                         type="button"
                         onClick={() => setView('library')}
-                        className="text-xs text-[#5F574F] underline-offset-4 hover:text-[#211D1A] hover:underline cursor-pointer"
+                        className="text-xs text-[#5C544B] underline-offset-4 hover:text-[#1D1A17] hover:underline cursor-pointer"
                       >
                         ← Back to library
                       </button>
-                      <span className="font-mono text-xs text-[#7E756B] tabular-nums">
-                        {telemetry.currentKeyName} · {telemetry.currentChordSymbol}
-                      </span>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div
+                          className="inline-flex items-center rounded-full border border-[#D8CFC0] bg-[#EDE7DC]/70 p-0.5"
+                          role="tablist"
+                          aria-label="Player mode"
+                        >
+                          {(
+                            [
+                              ['cinema', 'Literary Cinema'],
+                              ['gallery', 'Art Gallery'],
+                              ['classic', 'Classic Player'],
+                            ] as Array<[PlayerModeId, string]>
+                          ).map(([id, label]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              role="tab"
+                              aria-selected={playerMode === id}
+                              onClick={() => handlePlayerModeChange(id)}
+                              className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors whitespace-nowrap cursor-pointer ${
+                                playerMode === id
+                                  ? 'bg-[#181614] text-[#F6F2EA]'
+                                  : 'text-[#5C544B] hover:text-[#1D1A17]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <span className="font-mono text-xs text-[#786F64] tabular-nums">
+                          {telemetry.currentKeyName} · {telemetry.currentChordSymbol}
+                        </span>
+                      </div>
                     </div>
 
                     <h1 className="mt-4 font-serif text-[clamp(2.1rem,3.6vw,3.1rem)] leading-[1.06] font-medium text-[#211D1A]">
@@ -1370,21 +1451,23 @@ export function App() {
         {/* ============================================================ */}
         {/* VIEW 4: ABOUT / COLOPHON                                     */}
         {/* ============================================================ */}
-        {view === 'about' && <AboutView books={allBooks} />}
+        {view === 'about' && (
+          <AboutView books={allBooks} paintingsCatalog={paintingsCatalog} />
+        )}
       </main>
 
       {/* Quiet editorial footer + offline notice */}
-      <footer className="border-t border-[#DDD5C7] bg-[#F3EFE6]">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-3 px-6 py-5 text-xs text-[#5F574F] sm:flex-row sm:items-center">
+      <footer className="border-t border-[#D8CFC0] bg-[#EDE7DC]/70">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-3 px-6 py-5 text-xs text-[#5C544B] sm:flex-row sm:items-center">
           <p>
-            Silent Chapters · Public-domain literary editions synthesized locally via Web Audio API
+            Novel Music · Where literature, painting, and music become one experience
           </p>
           <div className="flex items-center gap-5">
             {isPlaying && selectedBook && view !== 'player' && (
               <button
                 type="button"
                 onClick={() => setView('player')}
-                className="font-medium text-[#1E332B] hover:underline cursor-pointer"
+                className="font-medium text-[#1D1A17] hover:underline cursor-pointer"
               >
                 Playing: {selectedBook.title}
               </button>
@@ -1392,14 +1475,32 @@ export function App() {
             <button
               type="button"
               onClick={() => setView('about')}
-              className="hover:text-[#211D1A] cursor-pointer"
+              className="hover:text-[#1D1A17] cursor-pointer"
             >
-              Editions &amp; architecture
+              Editions &amp; attribution
             </button>
           </div>
         </div>
         <OfflineNotice />
       </footer>
+
+      {/* FULL-SCREEN LITERARY CINEMA & ART GALLERY OVERLAY (audio plays seamlessly underneath) */}
+      {showFullScreenCinema && selectedBook && (
+        <LiteraryCinemaView
+          book={selectedBook}
+          paintings={activeBookPaintings}
+          playerMode={playerMode === 'gallery' ? 'gallery' : 'cinema'}
+          isPlaying={isPlaying}
+          settings={settings}
+          telemetry={telemetry}
+          onModeChange={handlePlayerModeChange}
+          onBackToLibrary={() => setView('library')}
+          onTogglePlay={() => void handleTogglePlay()}
+          onVolumeChange={(v) => updateSettings({ volume: v })}
+          onToggleMute={handleToggleMute}
+          onSeek={handleSeek}
+        />
+      )}
 
       {showImportModal && (
         <ImportBookModal

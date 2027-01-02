@@ -1,6 +1,6 @@
-# Third-Party Licenses & Neural Model Attribution
+# Third-Party Licenses & Attribution
 
-Silent Chapters is designed to remain open source with zero paid APIs or mandatory recurring operating costs.
+Novel Music (formerly Silent Chapters) is designed to remain open source with zero paid APIs or mandatory recurring operating costs.
 
 ## Audio Samples
 
@@ -9,7 +9,7 @@ Silent Chapters is designed to remain open source with zero paid APIs or mandato
 - **Source:** https://archive.org/details/SalamanderGrandPianoV3
 - **License:** Creative Commons Attribution 3.0 Unported (CC BY 3.0) — https://creativecommons.org/licenses/by/3.0/
 - **Redistribution & commercial use:** Permitted with attribution.
-- **Usage in Silent Chapters:** Compressed stereo 64 kbps MP3 samples self-hosted under `public/samples/salamander/` across Lightweight (0.7 MB), Standard (2.2 MB), and High quality (3.6 MB) tiers.
+- **Usage in Novel Music:** Compressed stereo 64 kbps MP3 samples self-hosted under `public/samples/salamander/` across Lightweight (0.7 MB), Standard (2.2 MB), and High quality (3.6 MB) tiers.
 
 ## Pretrained Neural Music Models
 
@@ -38,3 +38,7 @@ Silent Chapters is designed to remain open source with zero paid APIs or mandato
 ## Literary Corpus
 
 All ten bundled novels are public-domain editions sourced from Project Gutenberg with headers/footers stripped prior to structural feature extraction. See the in-app **About** view for per-book edition and Project Gutenberg IDs.
+
+## Historical Paintings
+
+58 curated public-domain paintings in `public/paintings/catalog.json` are sourced via Wikimedia Commons (`thumb.wikimedia.org` / `upload.wikimedia.org`). Artist, title, date, holding institution, license, and Wikimedia Commons source link are preserved for every artwork and displayed inside the **Literary Cinema** / **Art Gallery** wall-label popover and the **About** view.

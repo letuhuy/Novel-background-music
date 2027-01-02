@@ -62,6 +62,49 @@ export type DevelopmentalTextureId =
   | 'sparse-contemplative'
   | 'rich-polyphonic';
 
+export type PlayerModeId = 'cinema' | 'gallery' | 'classic';
+
+export type PaintingMood =
+  | 'serene'
+  | 'romantic'
+  | 'suspenseful'
+  | 'dramatic'
+  | 'reflective'
+  | 'resolution';
+
+export type ExcerptSpeedId = 'slow' | 'medium' | 'brisk';
+export type ExcerptSizeId = 'sm' | 'md' | 'lg' | 'xl';
+
+export interface PaintingItem {
+  id: string;
+  title: string;
+  artist: string;
+  date: string;
+  institution: string;
+  license: string;
+  source: string;
+  sourceUrl: string;
+  imageUrl: string;
+  width: number;
+  height: number;
+  aspectRatio: number;
+  orientation: 'landscape' | 'portrait' | 'square';
+  mood: PaintingMood;
+  toneHex: string;
+}
+
+export type PaintingsCatalog = Record<string, PaintingItem[]>;
+
+export interface CinemaPreferences {
+  excerptSpeed: ExcerptSpeedId;
+  excerptSize: ExcerptSizeId;
+  transitionSeconds: number; // 10..30s crossfade
+  holdSeconds: number; // 60..180s per painting
+  ambientMotes: boolean;
+  syncToNarrative: boolean;
+  reducedMotionOverride: boolean;
+}
+
 export interface BookAttribution {
   source: string;
   gutenbergId?: number;

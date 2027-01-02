@@ -129,7 +129,7 @@ export const ComparisonView: React.FC<ComparisonViewProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `silent-chapters-study-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `novel-music-study-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

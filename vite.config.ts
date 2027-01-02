@@ -17,12 +17,12 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: base,
-          name: 'Silent Chapters',
-          short_name: 'SilentChp',
+          name: 'Novel Music',
+          short_name: 'Novel Music',
           description:
-            'Literature-driven generative piano music engine shaped by classic public-domain novels.',
-          theme_color: '#F7F4EE',
-          background_color: '#F7F4EE',
+            'Immersive literary cinema combining classic public-domain novels, living historical paintings, and evolving acoustic piano music.',
+          theme_color: '#181614',
+          background_color: '#F6F2EA',
           display: 'standalone',
           start_url: base,
           scope: base,
@@ -85,6 +85,18 @@ export default defineConfig(() => {
                 expiration: {
                   maxEntries: 20,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/(upload|thumb)\.wikimedia\.org\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'novel-music-paintings-v1',
+                expiration: {
+                  maxEntries: 90,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
                 },
                 cacheableResponse: { statuses: [0, 200] },
               },

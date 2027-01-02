@@ -1,6 +1,6 @@
 {
-  "name": "Silent Chapters",
-  "description": "Literature-driven generative piano music engine that transforms classic public-domain novels and custom texts into continuously evolving, non-intrusive polyphonic soundscapes.",
+  "name": "Novel Music",
+  "description": "Immersive literary cinema combining classic public-domain novels, living historical paintings, authentic excerpts, and continuously evolving acoustic piano music.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

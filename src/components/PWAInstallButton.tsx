@@ -105,7 +105,7 @@ export const PWAInstallButton: React.FC = () => {
                 </button>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-[#5F574F]">
-                To install Silent Chapters for offline listening in Safari:
+                To install Novel Music for offline listening in Safari:
               </p>
               <ol className="mt-3 space-y-2 text-sm text-[#211D1A]">
                 <li>1. Tap the <strong>Share</strong> icon in Safari’s toolbar.</li>

@@ -1,25 +1,32 @@
 import React from 'react';
-import type { BookCatalogItem } from '../types/domain.ts';
+import type { BookCatalogItem, PaintingsCatalog } from '../types/domain.ts';
 
 interface AboutViewProps {
   books: BookCatalogItem[];
+  paintingsCatalog?: PaintingsCatalog;
 }
 
-export const AboutView: React.FC<AboutViewProps> = ({ books }) => {
+export const AboutView: React.FC<AboutViewProps> = ({ books, paintingsCatalog }) => {
   const classics = books.filter((b) => !b.isUserImported);
+  const totalPaintings = paintingsCatalog
+    ? Object.values(paintingsCatalog).reduce((sum, list) => sum + list.length, 0)
+    : 58;
 
   return (
     <div className="mx-auto max-w-4xl px-6 py-12">
       <div className="border-b border-[#DDD5C7] pb-8">
         <p className="text-xs tracking-[0.08em] text-[#5F574F]">Colophon &amp; architecture</p>
         <h1 className="mt-2 font-serif text-4xl leading-[1.08] font-medium text-[#211D1A] sm:text-5xl">
-          Silent Chapters
+          Novel Music
         </h1>
+        <p className="mt-2 font-serif text-xl italic text-[#786F64]">
+          Where literature, painting, and music become one experience.
+        </p>
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#5F574F]">
-          Silent Chapters uses the multiscale narrative complexity of classic literature as an
-          evolving compositional scaffold for quiet, non-intrusive polyphonic piano music.
-          Every analysis window, harmonic transition, and audio sample is computed directly
-          in your browser with zero external APIs or recurring operating costs.
+          Novel Music unites classic public-domain literature, curated historical paintings,
+          and continuously evolving polyphonic piano music. Every analysis window, harmonic
+          transition, visual atmosphere shift, and audio sample runs directly in your browser
+          with zero external APIs or recurring operating costs.
         </p>
       </div>
 
@@ -136,9 +143,9 @@ export const AboutView: React.FC<AboutViewProps> = ({ books }) => {
             (5 layers, 3.6 MB).
           </p>
           <p>
-            Silent Chapters caches its application shell, cover plates, literary JSON files
-            (~662 KB total), and your chosen piano sample tier persistently in the browser via
-            the Cache API and Service Worker for offline use.
+            Novel Music caches its application shell, cover plates, literary JSON files
+            (~662 KB total), viewed historical paintings, and your chosen piano sample tier
+            persistently in the browser via the Cache API and Service Worker for offline use.
           </p>
           <p>
             <strong className="font-medium text-[#211D1A]">Mobile background audio:</strong>{' '}
@@ -151,13 +158,60 @@ export const AboutView: React.FC<AboutViewProps> = ({ books }) => {
           </p>
         </div>
       </section>
+
+      {/* Historical paintings & museum attribution */}
+      <section className="border-t border-[#DDD5C7] py-10">
+        <h2 className="font-serif text-2xl font-medium text-[#211D1A]">
+          Historical paintings &amp; museum attribution
+        </h2>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#5F574F]">
+          Literary Cinema and Art Gallery present {totalPaintings} verified public-domain
+          artworks sourced via Wikimedia Commons. Each novel is paired with painters of its
+          era, geography, and emotional atmosphere. Paintings crossfade gently over 10–30
+          seconds using compositor-only transforms and honor your device’s reduced-motion
+          preference.
+        </p>
+        {paintingsCatalog && (
+          <div className="mt-6 overflow-x-auto">
+            <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[#DDD5C7] text-[#5F574F]">
+                  <th className="py-2.5 pr-4 font-medium">Novel</th>
+                  <th className="px-3 py-2.5 font-medium">Featured artists</th>
+                  <th className="px-3 py-2.5 text-right font-medium">Plates</th>
+                  <th className="py-2.5 pl-3 font-medium">License</th>
+                </tr>
+              </thead>
+              <tbody>
+                {classics.map((b) => {
+                  const list = paintingsCatalog[b.id] || [];
+                  const artists = Array.from(new Set(list.map((p) => p.artist))).join(', ');
+                  return (
+                    <tr key={b.id} className="border-b border-[#EAE3D7] align-top">
+                      <td className="py-3 pr-4 font-serif text-base text-[#211D1A]">
+                        {b.title}
+                      </td>
+                      <td className="px-3 py-3 text-[#5F574F]">{artists || '—'}</td>
+                      <td className="px-3 py-3 text-right font-mono tabular-nums text-[#211D1A]">
+                        {list.length}
+                      </td>
+                      <td className="py-3 pl-3 text-[#7E756B]">Public domain</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       {/* Neural engines & open-source licensing */}
       <section className="border-t border-[#DDD5C7] py-10">
         <h2 className="font-serif text-2xl font-medium text-[#211D1A]">
           Neural engines &amp; open-source licensing
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#5F574F]">
-          Silent Chapters remains 100% open-source with zero paid APIs or server-side
+          Novel Music remains 100% open-source with zero paid APIs or server-side
           inference. Neural generation runs locally inside a background Web Worker and feeds
           note events directly into the sampled Salamander Grand Piano.
         </p>
@@ -185,8 +239,8 @@ export const AboutView: React.FC<AboutViewProps> = ({ books }) => {
                 <td className="px-3 py-3 text-[#1E332B]">Implemented</td>
                 <td className="px-3 py-3 text-[#5F574F]">Apache-2.0</td>
                 <td className="px-3 py-3 text-[#5F574F]">
-                  5.35 MB cached locally. Chord-conditioned 36-pitch melody; paired with Silent
-                  Chapters polyphonic harmony and motif memory.
+                  5.35 MB cached locally. Chord-conditioned 36-pitch melody; paired with Novel
+                  Music polyphonic harmony and motif memory.
                 </td>
               </tr>
               <tr className="border-b border-[#EAE3D7] align-top">

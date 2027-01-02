@@ -1,8 +1,20 @@
-# Silent Chapters — Literature-Driven Generative Music
+# Novel Music — Immersive Literary Cinema
 
-Silent Chapters generates continuously evolving, non-intrusive polyphonic piano music driven by the multiscale structure of classic public-domain novels (or any user-imported plain-text `.txt` file).
+*Where literature, painting, and music become one experience.*
 
-All text analysis, harmonic memory, voice leading, MIDI capture, and acoustic piano synthesis execute entirely in the browser with **zero paid APIs, zero backend requirements, and zero recurring operating costs**.
+Novel Music (formerly Silent Chapters) transforms ten classic public-domain novels into an intimate audiovisual salon combining **curated historical public-domain paintings**, **authentic running literary excerpts**, and **continuously evolving polyphonic piano music**.
+
+All text analysis, harmonic memory, voice leading, neural melody generation, Living Paintings transitions, MIDI capture, and acoustic piano synthesis execute entirely in the browser with **zero paid APIs, zero backend requirements, and zero recurring operating costs**.
+
+---
+
+## Player Modes
+
+Switch seamlessly between three modes without interrupting audio playback:
+
+- **Literary Cinema**: Full-screen living historical paintings with slow 10–30 s crossfades, authentic sequential excerpts from the novel, mood-driven lighting shifts, and minimal auto-hiding controls.
+- **Art Gallery**: Full-screen living paintings and continuous piano music with excerpts hidden and a discreet museum wall-label caption.
+- **Classic Player**: Full musical controls, style and engine selectors, Salamander Grand Piano quality tiers, advanced composition parameters, structural narrative timeline, and MIDI research export.
 
 ---
 
@@ -10,7 +22,9 @@ All text analysis, harmonic memory, voice leading, MIDI capture, and acoustic pi
 
 ```text
 public/library/*.json          Preprocessed public-domain novels (~662 KB total)
+public/paintings/catalog.json  58 curated public-domain paintings (Wikimedia Commons)
 scripts/build_library.ts       Project Gutenberg fetcher, boilerplate stripper & analyzer
+scripts/curate_paintings.mjs   Wikimedia Commons historical painting curator
 scripts/generate_pwa_icons.mjs Zero-dependency archival PNG/SVG PWA icon generator
 
 src/
@@ -39,7 +53,7 @@ src/
 
 ### Upstream Repository Note
 
-The referenced upstream repository (`https://github.com/letuhuy/You-Mozart`) was not publicly accessible from this build environment. Silent Chapters therefore implements a standalone Web Audio acoustic/felt piano synthesizer, smooth four-voice polyphonic voice-leading engine, seven musical style algorithms, real-time parameter interpolation, and Standard MIDI File (`.mid`) export directly in TypeScript so that the original You-Mozart repository remains untouched.
+The referenced upstream repository (`https://github.com/letuhuy/You-Mozart`) was not publicly accessible from this build environment. Novel Music therefore implements a standalone Web Audio acoustic/felt piano synthesizer, smooth four-voice polyphonic voice-leading engine, musical style algorithms, neural ImprovRNN worker, real-time parameter interpolation, and Standard MIDI File (`.mid`) export directly in TypeScript so that the original You-Mozart repository remains untouched.
 
 ---
 
@@ -135,6 +149,6 @@ node scripts/fetch_salamander.mjs
 ## Known Limitations & Mobile Background Audio
 
 - **Git branching note**: This AI Studio build workspace is not a Git repository, so changes could not be committed directly to a `realistic-piano-audio` branch here. Sync or apply these files onto a new `realistic-piano-audio` branch inside your GitHub repository (`letuhuy/Novel-background-music`) before merging to `main`.
-- **Android Chrome / iOS Safari screen lock**: Web Audio lookahead timers (`setInterval`) may be throttled or the `AudioContext` placed into a `suspended` / `interrupted` state when locking the screen. Silent Chapters listens to `visibilitychange` and `pageshow` to resume smoothly when returning to foreground. For multi-hour phone listening, keep the screen dimmed in foreground or install as a standalone home-screen PWA.
+- **Android Chrome / iOS Safari screen lock**: Web Audio lookahead timers (`setInterval`) may be throttled or the `AudioContext` placed into a `suspended` / `interrupted` state when locking the screen. Novel Music listens to `visibilitychange` and `pageshow` to resume smoothly when returning to foreground. For multi-hour phone listening, keep the screen dimmed in foreground or install as a standalone home-screen PWA.
 - **MIDI export window**: To keep memory flat across 8+ hour sessions, the MIDI exporter maintains a rolling ring buffer of the most recent 720 generated note events (MIDI remains the internal pitch/duration/velocity representation and optional `.mid` export format).
 - **Text analysis scope**: The browser-based analyzer uses deterministic 19th-century English lexicons and syntactic heuristics rather than an LLM; non-English texts or experimental punctuation may yield flatter valence curves.

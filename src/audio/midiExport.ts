@@ -101,7 +101,7 @@ export function exportEventsToMidiBlob(
   // Research metadata as standard MIDI Text Meta Events (0xFF 0x01)
   if (metadata) {
     const lines = [
-      `SilentChapters engine=${metadata.engineName || metadata.engineMode || 'unknown'} model=${metadata.modelId || 'none'} version=${metadata.modelVersion || 'n/a'} source=${metadata.source || 'n/a'}`,
+      `NovelMusic engine=${metadata.engineName || metadata.engineMode || 'unknown'} model=${metadata.modelId || 'none'} version=${metadata.modelVersion || 'n/a'} source=${metadata.source || 'n/a'}`,
       `style=${metadata.style || 'unknown'} mode=${metadata.listeningMode || 'unknown'} seed=${metadata.seed || 'random'} key=${metadata.keyName || 'unknown'} bpm=${safeBpm}`,
       `book=${metadata.bookTitle || 'unknown'} author=${metadata.bookAuthor || 'unknown'} chapter=${metadata.chapterTitle || 'unknown'} progress=${metadata.progressPercent ?? 0}%`,
       `params temp=${(metadata.temperature ?? 0).toFixed(2)} harm=${(metadata.harmonicRichness ?? 0).toFixed(2)} poly=${(metadata.polyphonicComplexity ?? 0).toFixed(2)} lit=${(metadata.literaryInfluence ?? 0).toFixed(2)} tension=${(metadata.tension ?? 0).toFixed(2)} valence=${(metadata.valence ?? 0).toFixed(2)}`,

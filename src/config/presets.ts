@@ -309,7 +309,7 @@ export const ENGINE_MODES: EngineModeMeta[] = [
     label: 'Neural Enhanced',
     shortLabel: 'Neural Enhanced',
     description:
-      'Google Magenta ImprovRNN (5.4 MB, Apache-2.0) generates chord-conditioned melodies inside a background worker, paired with Silent Chapters harmony and automatic Classic fallback.',
+      'Google Magenta ImprovRNN (5.4 MB, Apache-2.0) generates chord-conditioned melodies inside a background worker, paired with Novel Music harmony and automatic Classic fallback.',
     implementationNote: 'Fully implemented · cached locally after first download',
   },
   {
